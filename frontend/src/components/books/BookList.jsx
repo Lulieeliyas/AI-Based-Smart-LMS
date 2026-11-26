@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
 import recommendationService from '../../services/recommendationService';
+import BookReaderModal from './BookReaderModal';
 
 const BookList = () => {
   const [books, setBooks] = useState([]);
@@ -14,6 +15,7 @@ const BookList = () => {
   const [pagination, setPagination] = useState({});
   const [currentPage, setCurrentPage] = useState(1);
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
+  const [readingBook, setReadingBook] = useState(null);
 
   // ✅ Fetch the LIST of books (NOT details)
   const fetchBooks = useCallback(async () => {
@@ -279,14 +281,22 @@ const BookList = () => {
                     </small>
                   </div>
 
-                  <div className="card-footer bg-transparent">
+                  <div className="card-footer bg-transparent d-flex gap-2">
                     <Link
                       to={`/books/${book.id}`}
-                      className="btn btn-primary btn-sm w-100"
+                      className="btn btn-outline-primary btn-sm flex-grow-1"
                       onClick={() => handleBookClick(book.id)}
                     >
-                      View Details
+                      Details
                     </Link>
+                    <button
+                      type="button"
+                      className="btn btn-info text-white btn-sm flex-grow-1"
+                      onClick={() => setReadingBook(book)}
+                      title="Open and read book"
+                    >
+                      <i className="bi bi-book-half me-1"></i> Read
+                    </button>
                   </div>
                 </div>
               </div>
@@ -330,6 +340,15 @@ const BookList = () => {
       )}
       {/* AI Recommendations available to all users */}
       <Recommendations embedded />
+
+      {/* Real Book Reader Modal */}
+      {readingBook && (
+        <BookReaderModal
+          book={readingBook}
+          onClose={() => setReadingBook(null)}
+          onBookUpdated={fetchBooks}
+        />
+      )}
     </div>
   );
 };

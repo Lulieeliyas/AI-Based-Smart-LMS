@@ -7,6 +7,9 @@ from .views import (
     FineReportReviewView,
     FineExtensionRequestListCreateView,
     FineExtensionRequestReviewView,
+    FineCreateView,
+    FineWaiveView,
+    FineManualPaymentView,
 )
 
 from .payment_views import (
@@ -51,6 +54,21 @@ urlpatterns = [
     "",
     FineListView.as_view(),
     name="fine-list",
+    ),
+    path(
+        "create/",
+        FineCreateView.as_view(),
+        name="fine-create",
+    ),
+    path(
+        "<int:pk>/waive/",
+        FineWaiveView.as_view(),
+        name="fine-waive",
+    ),
+    path(
+        "<int:pk>/record-payment/",
+        FineManualPaymentView.as_view(),
+        name="fine-record-payment",
     ),
 
     path(

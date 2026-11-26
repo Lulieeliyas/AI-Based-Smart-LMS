@@ -1,0 +1,403 @@
+/* BookReaderModal.css - Responsive Book & PDF Reader */
+
+.book-reader-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(10, 15, 29, 0.88);
+  backdrop-filter: blur(8px);
+  z-index: 1055;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.book-reader-container {
+  width: 96vw;
+  max-width: 1320px;
+  height: 92vh;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.6);
+  transition: background-color 0.2s, color 0.2s;
+  background-color: #fbf7ee;
+}
+
+/* Themes */
+.book-reader-container.theme-paper {
+  background-color: #fbf7ee;
+  color: #2c2518;
+}
+
+.book-reader-container.theme-paper .reader-sidebar {
+  background-color: #f3ecd8;
+  border-right: 1px solid #e3d7bf;
+}
+
+.book-reader-container.theme-light {
+  background-color: #ffffff;
+  color: #1a202c;
+}
+
+.book-reader-container.theme-light .reader-sidebar {
+  background-color: #f8fafc;
+  border-right: 1px solid #e2e8f0;
+}
+
+.book-reader-container.theme-dark {
+  background-color: #0f172a;
+  color: #e2e8f0;
+}
+
+.book-reader-container.theme-dark .reader-sidebar {
+  background-color: #0b1120;
+  border-right: 1px solid #1e293b;
+}
+
+.book-reader-container.theme-dark .reader-book-info-card {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+}
+
+/* Header */
+.book-reader-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1.25rem;
+  background-color: #0b1120;
+  color: #ffffff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.book-reader-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.reader-badge {
+  background-color: #3b82f6;
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.reader-titles-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.reader-book-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f8fafc;
+}
+
+.reader-book-author {
+  font-size: 0.8rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book-reader-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.btn-reader-close {
+  color: #94a3b8;
+  border-color: rgba(255, 255, 255, 0.2);
+  padding: 0.25rem 0.5rem;
+}
+
+.btn-reader-close:hover {
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.reader-tool-group {
+  display: flex;
+  align-items: center;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 2px 4px;
+  gap: 2px;
+}
+
+.reader-tool-btn {
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 4px 6px;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.15s;
+}
+
+.reader-tool-btn:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+}
+
+.reader-tool-btn.active {
+  background-color: #3b82f6;
+  color: #ffffff;
+}
+
+/* Body */
+.book-reader-body {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+}
+
+/* PDF View Container */
+.pdf-viewer-wrapper {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: #1e293b;
+}
+
+.pdf-frame-container {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.pdf-object,
+.pdf-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}
+
+/* Text Reader Split Layout */
+.reader-split-layout {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.reader-sidebar {
+  width: 300px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 1.25rem 1rem;
+}
+
+.sidebar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.sidebar-header h6 {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin: 0;
+  opacity: 0.7;
+}
+
+.chapter-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.25rem 0;
+}
+
+.chapter-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-bottom: 0.25rem;
+  font-size: 0.85rem;
+  transition: all 0.15s;
+}
+
+.chapter-item:hover {
+  background-color: rgba(59, 130, 246, 0.12);
+}
+
+.chapter-item.active {
+  background-color: #3b82f6;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.chapter-num {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+.reader-book-info-card {
+  margin-top: auto;
+  padding: 0.85rem;
+  background-color: rgba(0, 0, 0, 0.04);
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
+.reader-book-info-card h6 {
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+}
+
+.reader-book-info-card p {
+  margin-bottom: 0.2rem;
+}
+
+/* Main Reading Area */
+.reader-main-pane {
+  flex: 1;
+  overflow-y: auto;
+  padding: 2.5rem 3.5rem;
+  line-height: 1.85;
+}
+
+.reader-main-pane.font-serif {
+  font-family: Georgia, 'Times New Roman', Times, serif;
+}
+
+.reader-main-pane.font-sans {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.reader-text-container {
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.chapter-heading {
+  margin-bottom: 1.75rem;
+}
+
+.section-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.6;
+}
+
+.chapter-heading h2 {
+  font-size: 1.75rem;
+  margin: 0.4rem 0 0.85rem 0;
+  font-weight: 700;
+}
+
+.chapter-prose p {
+  margin-bottom: 1.4rem;
+  text-align: justify;
+}
+
+.reader-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.theme-dark .reader-pagination-bar {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.reader-progress-indicator {
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+/* =========================================================
+   MOBILE RESPONSIVENESS (< 768px)
+   ========================================================= */
+@media (max-width: 768px) {
+  .book-reader-backdrop {
+    padding: 0;
+  }
+
+  .book-reader-container {
+    width: 100vw;
+    height: 100vh;
+    max-width: 100vw;
+    border-radius: 0;
+  }
+
+  .book-reader-header {
+    padding: 0.6rem 0.85rem;
+    gap: 0.5rem;
+  }
+
+  .reader-book-title {
+    font-size: 0.95rem;
+  }
+
+  .reader-book-author {
+    font-size: 0.75rem;
+  }
+
+  .reader-sidebar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 80vw;
+    max-width: 320px;
+    z-index: 100;
+    box-shadow: 4px 0 20px rgba(0, 0, 0, 0.35);
+    transform: translateX(-100%);
+    transition: transform 0.25s ease-in-out;
+  }
+
+  .reader-sidebar.mobile-open {
+    transform: translateX(0);
+  }
+
+  .reader-main-pane {
+    padding: 1.25rem 1rem;
+    line-height: 1.7;
+  }
+
+  .chapter-heading h2 {
+    font-size: 1.35rem;
+  }
+
+  .reader-pagination-bar {
+    margin-top: 2rem;
+    padding-top: 1rem;
+  }
+}

@@ -7,6 +7,10 @@ import dj_database_url
 from core.constants import DEFAULT_BORROW_DAYS, FINE_PER_DAY
 
 BORROW_DAYS = DEFAULT_BORROW_DAYS
+BORROW_DAYS_ACADEMIC_STAFF = int(os.getenv('BORROW_DAYS_ACADEMIC_STAFF', '30'))
+BORROW_DAYS_HEALTH_STUDENT = int(os.getenv('BORROW_DAYS_HEALTH_STUDENT', '30'))
+BORROW_DAYS_LAW_STUDENT = int(os.getenv('BORROW_DAYS_LAW_STUDENT', '30'))
+BORROW_DAYS_OTHER = int(os.getenv('BORROW_DAYS_OTHER', str(DEFAULT_BORROW_DAYS)))
 # Load environment variables
 load_dotenv()
 

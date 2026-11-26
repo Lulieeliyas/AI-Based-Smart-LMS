@@ -24,7 +24,8 @@ import BookDetails from './components/books/BookDetails';
 import BookManagement from './components/books/BookManagement';
 import BorrowHistory from './components/borrowing/BorrowHistory';
 import AllBorrowings from './components/borrowing/AllBorrowings';
-import FineManagement from './components/borrowing/FineManagement';
+import FineManagement from './components/fines/FineManagement';
+import PaymentResult from './components/fines/PaymentResult';
 import Recommendations from './components/recommendations/Recommendations';
 import DigitalResources from './components/digital/DigitalResources';
 import Reports from './components/reports/Reports';
@@ -87,6 +88,7 @@ function App() {
                             <Route path="/users" element={<ProtectedRoute allowedRoles={['admin', 'librarian']}><UserManagement /></ProtectedRoute>} />
                             <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
                             <Route path="/fines" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'admin', 'librarian']}><FineManagement /></ProtectedRoute>} />
+                            <Route path="/payment-result" element={<ProtectedRoute><PaymentResult /></ProtectedRoute>} />
                             <Route path="/admin/backups" element={<Navigate to="/admin/backups/history" replace />} />
                             <Route path="/admin/backups/create" element={<ProtectedRoute allowedRoles={['admin']}><BackupManagement view="create" /></ProtectedRoute>} />
                             <Route path="/admin/backups/history" element={<ProtectedRoute allowedRoles={['admin']}><BackupManagement view="history" /></ProtectedRoute>} />

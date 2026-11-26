@@ -6,6 +6,7 @@ from rest_framework import viewsets, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from django.contrib.auth import get_user_model
 from .models import BorrowRecord
 from .serializers import BorrowRecordSerializer
 from .services import (
@@ -16,7 +17,11 @@ from .services import (
     inspect_return,
     verify_fine_payment,
     finalize_return,
+    librarian_direct_issue,
+    renew_borrowing,
 )
+
+User = get_user_model()
 
 
 class IsLibrarianOrAdmin(permissions.BasePermission):
@@ -119,13 +124,16 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         })
 
     # -----------------------------------------
-    # STUDENT: SUBMIT BORROWING REQUEST
+    # STUDENT OR LIBRARIAN: ISSUE / REQUEST BORROWING
     # -----------------------------------------
 
     @action(detail=False, methods=["post"], url_path="issue")
     def issue(self, request):
-
         book_id = request.data.get("book_id")
+        user_id = request.data.get("user_id")
+        direct_issue = request.data.get("direct_issue", False)
+        due_date = request.data.get("due_date")
+        due_days = request.data.get("due_days")
 
         if book_id is None:
             return Response(
@@ -133,8 +141,27 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
                 status=400,
             )
 
+        is_staff = request.user.role in ("librarian", "admin", "digital_officer")
+
         try:
-            record = issue_book(request.user, int(book_id))
+            # If staff is directly issuing to a member or specifies direct_issue
+            if is_staff and (user_id or direct_issue):
+                target_user = request.user
+                if user_id:
+                    try:
+                        target_user = User.objects.get(id=int(user_id))
+                    except User.DoesNotExist:
+                        return Response({"detail": "Selected member was not found."}, status=404)
+
+                record = librarian_direct_issue(
+                    librarian=request.user,
+                    target_user=target_user,
+                    book_id=int(book_id),
+                    custom_due_date=due_date,
+                    due_days=due_days,
+                )
+            else:
+                record = issue_book(request.user, int(book_id))
         except (ValueError, TypeError) as exc:
             return Response({"detail": str(exc)}, status=400)
         except Exception as exc:
@@ -144,6 +171,60 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
             self.get_serializer(record).data,
             status=201,
         )
+
+    # -----------------------------------------
+    # LIBRARIAN: DIRECT ISSUE TO MEMBER
+    # -----------------------------------------
+
+    @action(
+        detail=False,
+        methods=["post"],
+        permission_classes=[IsLibrarianOrAdmin],
+        url_path="direct-issue",
+    )
+    def direct_issue(self, request):
+        book_id = request.data.get("book_id")
+        user_id = request.data.get("user_id")
+        due_date = request.data.get("due_date")
+        due_days = request.data.get("due_days")
+
+        if not book_id or not user_id:
+            return Response({"detail": "book_id and user_id are required."}, status=400)
+
+        try:
+            target_user = User.objects.get(id=int(user_id))
+        except User.DoesNotExist:
+            return Response({"detail": "Selected member was not found."}, status=404)
+
+        try:
+            record = librarian_direct_issue(
+                librarian=request.user,
+                target_user=target_user,
+                book_id=int(book_id),
+                custom_due_date=due_date,
+                due_days=due_days,
+            )
+        except Exception as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+        return Response(
+            self.get_serializer(record).data,
+            status=201,
+        )
+
+    # -----------------------------------------
+    # RENEW / EXTEND BORROWING
+    # -----------------------------------------
+
+    @action(detail=True, methods=["post"], url_path="renew")
+    def renew(self, request, pk=None):
+        extra_days = request.data.get("days", 14)
+        try:
+            record = renew_borrowing(pk, request.user, extra_days=extra_days)
+        except Exception as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+        return Response(self.get_serializer(record).data)
 
     # -----------------------------------------
     # LIBRARIAN: VIEW PENDING BORROW REQUESTS

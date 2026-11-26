@@ -25,6 +25,8 @@ class Book(models.Model):
     )
     description = models.TextField(blank=True)
     cover = models.ImageField(upload_to="book_covers/", blank=True, null=True)
+    pdf_file = models.FileField(upload_to="books/pdfs/", blank=True, null=True)
+    sample_text = models.TextField(blank=True, help_text="Readable text or preview content for reader")
     publisher = models.CharField(max_length=255, blank=True)
     published_year = models.PositiveIntegerField(blank=True, null=True)
     total_copies = models.PositiveIntegerField(default=1)
