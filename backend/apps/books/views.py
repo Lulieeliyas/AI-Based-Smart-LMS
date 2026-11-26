@@ -33,6 +33,8 @@ class BookListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['category', 'author', 'access_type']
     ordering_fields = ['title', 'author', 'published_year', 'created_at']
 
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
     def get_permissions(self):
         if self.request.method == 'POST':
             return [IsAuthenticated(), IsLibrarianUser()]
@@ -41,13 +43,16 @@ class BookListCreateView(generics.ListCreateAPIView):
     def get_serializer_class(self):
         return BookSerializer if self.request.method == 'POST' else BookListSerializer
 
-        def perform_create(self, serializer):
-            book = serializer.save()
-
+    def perform_create(self, serializer):
+        book = serializer.save()
+        try:
             NotificationService.notify_librarians_book_event(
-            book=book,
-            event='added',
-        )
+                book=book,
+                event='added',
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("Notification error on book added: %s", exc)
 
 
 class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -65,6 +70,7 @@ class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
         return qs
     serializer_class = BookSerializer
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_permissions(self):
         if self.request.method in ['PUT', 'PATCH', 'DELETE']:
@@ -78,20 +84,27 @@ class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
             raise PermissionDenied("Private book cannot be accessed by anonymous users.")
         return obj
 
-        def perform_update(self, serializer):
-            book = serializer.save()
-
-        NotificationService.notify_librarians_book_event(
-            book=book,
-            event='updated',
-        )
+    def perform_update(self, serializer):
+        book = serializer.save()
+        try:
+            NotificationService.notify_librarians_book_event(
+                book=book,
+                event='updated',
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("Notification error on book updated: %s", exc)
 
     def perform_destroy(self, instance):
         # Save the book details before deleting the database record.
-        NotificationService.notify_librarians_book_event(
-            book=instance,
-            event='deleted',
-        )
+        try:
+            NotificationService.notify_librarians_book_event(
+                book=instance,
+                event='deleted',
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("Notification error on book deleted: %s", exc)
 
         instance.delete()
 

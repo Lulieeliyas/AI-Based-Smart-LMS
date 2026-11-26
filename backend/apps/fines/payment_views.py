@@ -80,9 +80,14 @@ class FinePaymentVerifyView(APIView):
             )
 
         try:
+            verify_user = (
+                None
+                if getattr(request.user, "role", None) in ("librarian", "admin")
+                else request.user
+            )
             payment = verify_fine_payment(
                 tx_ref=tx_ref,
-                user=request.user,
+                user=verify_user,
             )
 
         except ChapaPaymentError as exc:

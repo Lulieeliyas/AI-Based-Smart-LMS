@@ -2,6 +2,8 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
+import BookReaderModal from './BookReaderModal';
+import IssueBookModal from '../borrowing/IssueBookModal';
 
 const EMPTY_FORM = {
   title: '',
@@ -18,6 +20,8 @@ const EMPTY_FORM = {
   available_quantity: 1,
   location: '',
   cover_image: null,
+  pdf_file: null,
+  sample_text: '',
 };
 
 const BookManagement = () => {
@@ -34,10 +38,12 @@ const BookManagement = () => {
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
 
-  // ===== Category modal state =====
+  // ===== Modal states =====
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [newCategory, setNewCategory] = useState({ name: '', description: '' });
   const [creatingCategory, setCreatingCategory] = useState(false);
+  const [readingBook, setReadingBook] = useState(null);
+  const [issueBookTarget, setIssueBookTarget] = useState(null);
 
   // ===== Initial load =====
   useEffect(() => {
@@ -162,6 +168,14 @@ const BookManagement = () => {
           return;
         }
 
+        // ✅ pdf_file — append if it's a real File
+        if (key === 'pdf_file') {
+          if (value instanceof File) {
+            payload.append('pdf_file', value);
+          }
+          return;
+        }
+
         // Numbers
         if (key === 'quantity' || key === 'available_quantity') {
           payload.append(key, String(Number(value) || 0));
@@ -243,6 +257,8 @@ const BookManagement = () => {
       available_quantity: book.available_quantity || 1,
       location: book.location || '',
       cover_image: null,
+      pdf_file: null,
+      sample_text: book.sample_text || '',
     });
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -557,6 +573,38 @@ const BookManagement = () => {
                 </div>
               </div>
 
+              {/* Digital E-Book / PDF Upload & Preview Text */}
+              <div className="row">
+                <div className="col-md-6 mb-3">
+                  <label className="form-label fw-bold">
+                    <i className="bi bi-file-earmark-pdf text-danger me-1"></i>
+                    Attach Real Book PDF / E-Book <small className="text-muted">(optional)</small>
+                  </label>
+                  <input
+                    type="file"
+                    className="form-control"
+                    name="pdf_file"
+                    accept="application/pdf"
+                    onChange={handleChange}
+                  />
+                  <small className="text-muted">Upload real PDF file to enable instant reader viewing.</small>
+                </div>
+                <div className="col-md-6 mb-3">
+                  <label className="form-label fw-bold">
+                    <i className="bi bi-card-text me-1"></i>
+                    Custom Preview Chapters / Text <small className="text-muted">(optional)</small>
+                  </label>
+                  <textarea
+                    className="form-control"
+                    name="sample_text"
+                    value={formData.sample_text}
+                    onChange={handleChange}
+                    rows="2"
+                    placeholder="Enter custom reading text or chapter excerpts..."
+                  />
+                </div>
+              </div>
+
               {/* Description */}
               <div className="mb-3">
                 <label className="form-label">Description</label>
@@ -812,13 +860,28 @@ const BookManagement = () => {
                   </span>
                   <span className="text-muted">/{book.quantity}</span>
                 </td>
-                <td>
+                <td style={{ minWidth: '220px' }}>
+                  <button
+                    className="btn btn-sm btn-info text-white me-1"
+                    onClick={() => setReadingBook(book)}
+                    title="Open and Read Real Book Content"
+                  >
+                    <i className="bi bi-book-half"></i> Read
+                  </button>
+                  <button
+                    className="btn btn-sm btn-outline-success me-1"
+                    onClick={() => setIssueBookTarget(book)}
+                    title="Issue Book directly to Member"
+                    disabled={Number(book.available_copies ?? book.available_quantity ?? 0) <= 0}
+                  >
+                    <i className="bi bi-journal-arrow-up"></i> Issue
+                  </button>
                   <button
                     className="btn btn-sm btn-outline-primary me-1"
                     onClick={() => handleEdit(book)}
                     title="Edit"
                   >
-                    <i className="bi bi-pencil"></i> Edit
+                    <i className="bi bi-pencil"></i>
                   </button>
                   <button
                     className="btn btn-sm btn-outline-danger"
@@ -844,6 +907,25 @@ const BookManagement = () => {
               : 'Add your first book!'}
           </p>
         </div>
+      )}
+
+      {/* Real Book Reader Modal */}
+      {readingBook && (
+        <BookReaderModal
+          book={readingBook}
+          onClose={() => setReadingBook(null)}
+          isLibrarian={true}
+          onBookUpdated={fetchBooks}
+        />
+      )}
+
+      {/* Direct Issue Modal */}
+      {issueBookTarget && (
+        <IssueBookModal
+          initialBook={issueBookTarget}
+          onClose={() => setIssueBookTarget(null)}
+          onSuccess={fetchBooks}
+        />
       )}
     </div>
   );

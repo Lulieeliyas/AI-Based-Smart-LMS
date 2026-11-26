@@ -4,6 +4,7 @@ import { toast } from 'react-hot-toast';
 import { useAuth } from '../../hooks/useAuth';
 import fineService from '../../services/fineService';
 import borrowingService from '../../services/borrowingService';
+import userService from '../../services/userService';
 import './FineManagement.css';
 
 const TABS = ['Fines', 'Fine Reports', 'Extensions', 'Payment History'];
@@ -55,6 +56,18 @@ const FineManagement = () => {
   const [extensions, setExtensions] = useState([]);
   const [payments, setPayments] = useState([]);
   const [borrowings, setBorrowings] = useState([]);
+  const [users, setUsers] = useState([]);
+
+  const [fineQuery, setFineQuery] = useState('');
+  const [fineStatusFilter, setFineStatusFilter] = useState('all');
+  const [showCreateFine, setShowCreateFine] = useState(false);
+  const [createFineForm, setCreateFineForm] = useState({
+    user: '',
+    reason: 'damaged',
+    amount: '',
+    description: '',
+    payment_due_date: '',
+  });
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -81,7 +94,8 @@ const FineManagement = () => {
       fineService.getReports(),
       fineService.getExtensionRequests(),
       fineService.getPaymentHistory(),
-      borrowingService.getMyBorrowings(),
+      isLibrarian ? borrowingService.getAllBorrowings() : borrowingService.getMyBorrowings(),
+      ...(isLibrarian ? [userService.getUsers()] : []),
     ]);
 
     const setters = [
@@ -90,6 +104,7 @@ const FineManagement = () => {
       setExtensions,
       setPayments,
       setBorrowings,
+      ...(isLibrarian ? [setUsers] : []),
     ];
 
     requests.forEach((result, index) => {
@@ -113,9 +128,89 @@ const FineManagement = () => {
   }, [loadData]);
 
   const availableFines = useMemo(
-    () => fines.filter((fine) => Number(fine.outstanding_balance) > 0),
+    () => fines.filter((fine) => Number(fine.outstanding_balance) > 0 && !['paid', 'waived'].includes(String(fine.status).toLowerCase())),
     [fines]
   );
+
+  const filteredFines = useMemo(() => {
+    const q = fineQuery.trim().toLowerCase();
+    return fines.filter((fine) => {
+      const matchesStatus = fineStatusFilter === 'all' || String(fine.status).toLowerCase() === fineStatusFilter;
+      const matchesQuery =
+        !q ||
+        String(fine.user_username || '').toLowerCase().includes(q) ||
+        String(fine.reason || '').toLowerCase().includes(q) ||
+        String(fine.description || '').toLowerCase().includes(q) ||
+        String(fine.id).includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [fines, fineQuery, fineStatusFilter]);
+
+  const createFine = async (event) => {
+    event.preventDefault();
+    if (!createFineForm.user || !createFineForm.amount || !createFineForm.description.trim()) {
+      toast.error('Please fill in user, amount, and description.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const payload = {
+        user: createFineForm.user,
+        reason: createFineForm.reason,
+        amount: createFineForm.amount,
+        description: createFineForm.description.trim(),
+      };
+      if (createFineForm.payment_due_date) {
+        payload.payment_due_date = createFineForm.payment_due_date;
+      }
+      await fineService.createFine(payload);
+      toast.success('Fine issued successfully.');
+      setCreateFineForm({ user: '', reason: 'damaged', amount: '', description: '', payment_due_date: '' });
+      setShowCreateFine(false);
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to issue fine.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const waiveFine = async (fine) => {
+    const note = window.prompt(`Enter reason for waiving Fine #${fine.id} (${formatMoney(fine.outstanding_balance)}):`, 'Waived by librarian');
+    if (note === null) return;
+    setSubmitting(true);
+    try {
+      await fineService.waiveFine(fine.id, { note: note.trim() || 'Waived by librarian' });
+      toast.success(`Fine #${fine.id} waived.`);
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to waive fine.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const recordCashPayment = async (fine) => {
+    const amountInput = window.prompt(
+      `Record in-person payment for Fine #${fine.id} (Outstanding: ${formatMoney(fine.outstanding_balance)}):`,
+      String(fine.outstanding_balance)
+    );
+    if (amountInput === null) return;
+    const reference = window.prompt('Optional receipt / reference number (leave blank to auto-generate):', '') ?? '';
+    setSubmitting(true);
+    try {
+      await fineService.recordManualPayment(fine.id, {
+        amount: amountInput.trim(),
+        reference: reference.trim(),
+      });
+      toast.success(`Payment recorded for Fine #${fine.id}.`);
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to record payment.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const summary = useMemo(() => ({
     total: fines.length,
@@ -447,38 +542,163 @@ const FineManagement = () => {
 
   const renderFines = () => (
     <>
+      <div className="fm-panel" style={{ marginBottom: '1rem' }}>
+        <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+          <div className="d-flex flex-wrap gap-2 flex-grow-1">
+            <input
+              type="text"
+              className="form-control"
+              style={{ maxWidth: 280 }}
+              placeholder="Search user, reason, or fine #..."
+              value={fineQuery}
+              onChange={(e) => setFineQuery(e.target.value)}
+            />
+            <select
+              className="form-select"
+              style={{ maxWidth: 180 }}
+              value={fineStatusFilter}
+              onChange={(e) => setFineStatusFilter(e.target.value)}
+            >
+              <option value="all">All statuses</option>
+              <option value="unpaid">Unpaid</option>
+              <option value="partially_paid">Partially Paid</option>
+              <option value="paid">Paid</option>
+              <option value="waived">Waived</option>
+              <option value="disputed">Disputed</option>
+            </select>
+          </div>
+          {isLibrarian && (
+            <button
+              type="button"
+              className="fm-button"
+              onClick={() => setShowCreateFine((prev) => !prev)}
+            >
+              {showCreateFine ? 'Cancel' : '+ Issue Fine'}
+            </button>
+          )}
+        </div>
+
+        {isLibrarian && showCreateFine && (
+          <form onSubmit={createFine} className="fm-form mt-3 pt-3 border-top">
+            <div className="fm-field">
+              <label>Member</label>
+              <select
+                value={createFineForm.user}
+                onChange={(e) => setCreateFineForm((p) => ({ ...p, user: e.target.value }))}
+                required
+              >
+                <option value="">Select member</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.username} ({u.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="fm-field">
+              <label>Reason</label>
+              <select
+                value={createFineForm.reason}
+                onChange={(e) => setCreateFineForm((p) => ({ ...p, reason: e.target.value }))}
+              >
+                <option value="damaged">Damaged Book</option>
+                <option value="lost">Lost Book</option>
+                <option value="overdue">Overdue</option>
+                <option value="other">Other Penalty</option>
+              </select>
+            </div>
+            <div className="fm-field">
+              <label>Amount (ETB)</label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={createFineForm.amount}
+                onChange={(e) => setCreateFineForm((p) => ({ ...p, amount: e.target.value }))}
+                required
+              />
+            </div>
+            <div className="fm-field">
+              <label>Payment Due Date</label>
+              <input
+                type="date"
+                value={createFineForm.payment_due_date}
+                onChange={(e) => setCreateFineForm((p) => ({ ...p, payment_due_date: e.target.value }))}
+              />
+            </div>
+            <div className="fm-field full-width">
+              <label>Description</label>
+              <textarea
+                value={createFineForm.description}
+                onChange={(e) => setCreateFineForm((p) => ({ ...p, description: e.target.value }))}
+                placeholder="Reason and details for issuing this fine..."
+                required
+              />
+            </div>
+            <div className="fm-field full-width">
+              <button className="fm-button" disabled={submitting}>
+                Create &amp; Notify Member
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
       {renderTable(
         [
           'User', 'Reason', 'Amount', 'Paid',
-          'Balance', 'Due Date', 'Status',
-          ...(!isLibrarian ? ['Action'] : []),
+          'Balance', 'Due Date', 'Status', 'Action',
         ],
-        fines.map((fine) => (
-          <tr key={fine.id}>
-            <td>{fine.user_username || fine.user || '—'}</td>
-            <td>{fine.reason}</td>
-            <td>{formatMoney(fine.amount)}</td>
-            <td>{formatMoney(fine.paid_amount)}</td>
-            <td><strong>{formatMoney(fine.outstanding_balance)}</strong></td>
-            <td>{formatDate(fine.payment_due_date)}</td>
-            <td><Status value={fine.status} /></td>
-            {!isLibrarian && (
+        filteredFines.map((fine) => {
+          const isOpen =
+            Number(fine.outstanding_balance) > 0 &&
+            !['paid', 'waived'].includes(String(fine.status).toLowerCase());
+          return (
+            <tr key={fine.id}>
+              <td>{fine.user_username || fine.user || '—'}</td>
+              <td>{fine.reason}</td>
+              <td>{formatMoney(fine.amount)}</td>
+              <td>{formatMoney(fine.paid_amount)}</td>
+              <td><strong>{formatMoney(fine.outstanding_balance)}</strong></td>
+              <td>{formatDate(fine.payment_due_date)}</td>
+              <td><Status value={fine.status} /></td>
               <td>
-                {Number(fine.outstanding_balance) > 0 && (
-                  <button
-                    className="fm-action"
-                    onClick={() => payFine(fine)}
-                    disabled={submitting}
-                  >
-                    Pay Fine
-                  </button>
-                )}
+                <div className="d-flex flex-wrap gap-1">
+                  {!isLibrarian && isOpen && (
+                    <button
+                      className="fm-action"
+                      onClick={() => payFine(fine)}
+                      disabled={submitting}
+                    >
+                      Pay with Chapa
+                    </button>
+                  )}
+                  {isLibrarian && isOpen && (
+                    <>
+                      <button
+                        className="fm-action"
+                        onClick={() => recordCashPayment(fine)}
+                        disabled={submitting}
+                      >
+                        Record Cash
+                      </button>
+                      <button
+                        className="fm-action"
+                        style={{ backgroundColor: '#6c757d' }}
+                        onClick={() => waiveFine(fine)}
+                        disabled={submitting}
+                      >
+                        Waive
+                      </button>
+                    </>
+                  )}
+                </div>
               </td>
-            )}
-          </tr>
-        )),
+            </tr>
+          );
+        }),
         'No fines found.',
-        isLibrarian ? 7 : 8
+        8
       )}
 
       {!isLibrarian && availableFines.length > 0 && (

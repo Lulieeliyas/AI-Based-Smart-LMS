@@ -6,6 +6,7 @@ import bookService from '../../services/bookService';
 import borrowingService from '../../services/borrowingService';
 import recommendationService from '../../services/recommendationService';
 import BorrowBookModal from '../borrowing/BorrowBookModal';
+import BookReaderModal from './BookReaderModal';
 
 const BookDetails = () => {
   const { id } = useParams();
@@ -19,6 +20,7 @@ const BookDetails = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [showBorrowModal, setShowBorrowModal] = useState(false);
+  const [showReader, setShowReader] = useState(false);
   const [canBorrow, setCanBorrow] = useState(true);
   const [checkingBorrowStatus, setCheckingBorrowStatus] = useState(false);
   const [borrowingStatus, setBorrowingStatus] = useState(null);
@@ -288,7 +290,7 @@ const BookDetails = () => {
 
         {/* Book cover */}
         <div className="col-md-4 col-lg-3 mb-4">
-          <div className="card shadow-sm">
+          <div className="card shadow-sm mb-3">
             {book.cover_image ? (
               <img
                 src={book.cover_image}
@@ -297,16 +299,30 @@ const BookDetails = () => {
                 style={{
                   height: '350px',
                   objectFit: 'cover',
+                  cursor: 'pointer',
                 }}
+                onClick={() => setShowReader(true)}
+                title="Click to open and read real book"
               />
             ) : (
               <div
                 className="bg-light d-flex align-items-center justify-content-center"
-                style={{ height: '350px' }}
+                style={{ height: '350px', cursor: 'pointer' }}
+                onClick={() => setShowReader(true)}
+                title="Click to open and read real book"
               >
                 <span style={{ fontSize: '6rem' }}>📚</span>
               </div>
             )}
+            <div className="card-body p-2 text-center bg-light">
+              <button
+                type="button"
+                className="btn btn-outline-primary btn-sm w-100"
+                onClick={() => setShowReader(true)}
+              >
+                <i className="bi bi-book-half me-1"></i> Preview & Read Book
+              </button>
+            </div>
           </div>
         </div>
 
@@ -417,6 +433,15 @@ const BookDetails = () => {
 
               {/* Action buttons */}
               <div className="d-flex gap-2 flex-wrap">
+
+                <button
+                  type="button"
+                  className="btn btn-success btn-lg"
+                  onClick={() => setShowReader(true)}
+                >
+                  <i className="bi bi-book-half me-2"></i>
+                  Open & Read Book
+                </button>
 
                 {isLoggedIn && (
                   <button
@@ -643,6 +668,16 @@ const BookDetails = () => {
           book={book}
           onClose={() => setShowBorrowModal(false)}
           onSuccess={handleBorrowSuccess}
+        />
+      )}
+
+      {/* Real Book Reader modal */}
+      {showReader && (
+        <BookReaderModal
+          book={book}
+          onClose={() => setShowReader(false)}
+          isLibrarian={['librarian', 'admin', 'digital_officer'].includes(user?.role)}
+          onBookUpdated={fetchBookDetails}
         />
       )}
 

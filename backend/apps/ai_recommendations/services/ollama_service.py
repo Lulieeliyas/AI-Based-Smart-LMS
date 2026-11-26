@@ -119,6 +119,8 @@ In 2 to 3 concise, encouraging sentences, recommend the 1 or 2 most suitable boo
 """
 
     answer_text = ""
+    powered_by = "Catalog Semantic Engine (TF-IDF)"
+
     if is_ollama_online():
         try:
             payload = {
@@ -127,7 +129,7 @@ In 2 to 3 concise, encouraging sentences, recommend the 1 or 2 most suitable boo
                 "stream": False,
                 "options": {
                     "temperature": 0.3,
-                    "num_predict": 120,
+                    "num_predict": 140,
                 },
             }
             req = urllib.request.Request(
@@ -139,28 +141,63 @@ In 2 to 3 concise, encouraging sentences, recommend the 1 or 2 most suitable boo
             with urllib.request.urlopen(req, timeout=40) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 answer_text = (data.get("response") or "").strip()
+                if answer_text:
+                    powered_by = f"Ollama ({OLLAMA_MODEL})"
         except Exception as e:
             logger.warning("Ollama librarian generation error: %s", e)
 
-    # Fallback response if Ollama is offline or timed out
+    # Secondary LLM fallback: Google Gemini if GEMINI_API_KEY is configured
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not answer_text and gemini_key:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+            payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.3, "maxOutputTokens": 160},
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                answer_text = (
+                    data.get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                    .strip()
+                )
+                if answer_text:
+                    powered_by = "Google Gemini"
+        except Exception as e:
+            logger.warning("Gemini librarian generation error: %s", e)
+
+    # Grounded semantic catalog fallback if external LLMs are offline/unconfigured
     if not answer_text:
-        top_titles = [f"'{b.title}' by {b.author}" for b in candidate_books[:2]]
+        top_descriptions = []
+        for b in candidate_books[:2]:
+            cat_name = b.category.name if b.category else "General"
+            avail = f"{b.available_copies} available" if b.available_copies > 0 else "currently checked out"
+            top_descriptions.append(f"'{b.title}' by {b.author} ({cat_name}, {avail})")
         answer_text = (
-            f"Based on our library catalog and your interest in '{query}', we recommend exploring "
-            f"{' and '.join(top_titles)}."
+            f"Based on our library catalog for '{query}', the strongest matches are "
+            f"{' and '.join(top_descriptions)}. You can open any card below to view full details, "
+            f"sample text, or borrow an available copy."
         )
 
     # Format recommended book cards
-    from apps.books.serializers import BookSerializer
     from apps.ai_recommendations.serializers import RecommendedBookSerializer
 
     top_recs = []
-    for b in candidate_books[:limit]:
+    for idx, b in enumerate(candidate_books[:limit]):
         top_recs.append({
             "book_id": b.id,
             "book": b,
-            "score": 0.95,
-            "reason": f"Selected by AI Librarian for: {query[:40]}",
+            "score": round(max(0.70, 0.96 - idx * 0.05), 2),
+            "reason": f"Matched for: {query[:45]}",
             "recommendation_type": "ai_librarian",
         })
 
@@ -169,6 +206,6 @@ In 2 to 3 concise, encouraging sentences, recommend the 1 or 2 most suitable boo
     return {
         "query": query,
         "answer": answer_text,
-        "powered_by": f"Ollama ({OLLAMA_MODEL})",
+        "powered_by": powered_by,
         "results": serialized_recs,
     }
