@@ -82,7 +82,7 @@ function App() {
                             <Route path="/borrowings/all" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><AllBorrowings /></ProtectedRoute>} />
                             <Route path="/recommendations" element={<ProtectedRoute><Recommendations /></ProtectedRoute>} />
                             <Route path="/digital" element={<ProtectedRoute><DigitalResources /></ProtectedRoute>} />
-                            <Route path="/reports" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><Reports /></ProtectedRoute>} />
+                            <Route path="/reports" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'librarian', 'admin']}><Reports /></ProtectedRoute>} />
                             <Route path="/profile" element={<ProtectedRoute><UserProfile /></ProtectedRoute>} />
                             <Route path="/change-password" element={<ProtectedRoute><ChangePassword /></ProtectedRoute>} />
                             <Route path="/users" element={<ProtectedRoute allowedRoles={['admin', 'librarian']}><UserManagement /></ProtectedRoute>} />

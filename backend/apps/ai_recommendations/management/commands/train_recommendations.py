@@ -53,7 +53,8 @@ class Command(BaseCommand):
         # 1. Train Content-Based Model
         self.stdout.write("Training Content-Based Model (TF-IDF + Cosine Similarity)...")
         content_artifact = content_recommender.train()
-        vocab_size = len(content_recommender.vectorizer.vocabulary_) if content_recommender.vectorizer else 0
+        vocab_size = len(
+            content_recommender.vectorizer.vocabulary_) if content_recommender.vectorizer else 0
         self.stdout.write(
             self.style.SUCCESS(
                 f"Content-Based Model trained: {len(content_recommender.book_ids)} books, "
@@ -62,7 +63,8 @@ class Command(BaseCommand):
         )
 
         # 2. Train Collaborative Filtering Model
-        self.stdout.write("Training Collaborative Filtering Model (Interaction Matrix + Cosine Similarity)...")
+        self.stdout.write(
+            "Training Collaborative Filtering Model (Interaction Matrix + Cosine Similarity)...")
         collab_artifact = collaborative_recommender.train()
         collab_stats = collab_artifact.get("stats", {}) if collab_artifact else {}
         self.stdout.write(

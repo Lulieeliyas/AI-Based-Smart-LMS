@@ -1,11 +1,9 @@
 import tempfile
-from pathlib import Path
 from io import StringIO
 from django.core.management import call_command
 from django.test import TestCase
 from apps.books.models import Book, Rating
 from apps.users.models import User
-from apps.ai_recommendations.models import UserBookInteraction
 from apps.ai_recommendations.services.model_store import ModelStore
 
 

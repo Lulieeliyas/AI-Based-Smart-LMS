@@ -1,4 +1,3 @@
-import os
 import json
 import logging
 import threading
@@ -9,7 +8,13 @@ import joblib
 logger = logging.getLogger(__name__)
 
 # Default artifact directory
-DEFAULT_MODEL_DIR = Path(getattr(settings, "AI_MODEL_PATH", settings.BASE_DIR / "models" / "recommendations"))
+DEFAULT_MODEL_DIR = Path(
+    getattr(
+        settings,
+        "AI_MODEL_PATH",
+        settings.BASE_DIR /
+        "models" /
+        "recommendations"))
 if isinstance(DEFAULT_MODEL_DIR, str):
     DEFAULT_MODEL_DIR = Path(DEFAULT_MODEL_DIR)
 

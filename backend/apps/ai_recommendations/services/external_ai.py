@@ -2,9 +2,20 @@ import os
 import json
 import logging
 import urllib.request
-from typing import Optional, Dict, Any
+from urllib.parse import urlparse
+from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+GEMINI_API_HOST = "generativelanguage.googleapis.com"
+
+
+def _validate_http_url(url: str, allowed_host: Optional[str] = None) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported URL scheme: {parsed.scheme}")
+    if allowed_host and parsed.hostname != allowed_host:
+        raise ValueError(f"Unapproved API host: {parsed.hostname}")
 
 
 def generate_grounded_explanation(
@@ -16,19 +27,17 @@ def generate_grounded_explanation(
 ) -> Optional[str]:
     """
     Generate an enriched, grounded explanation for why a book is recommended.
-    
+
     Supported AI Backends (in priority order):
-    1. Local Ollama (llama3.2 or custom model) - 100% private, free, and local.
+    1. Local Ollama (llama3.2 or custom model).
     2. Google Gemini API (if GEMINI_API_KEY is configured).
-    3. OpenAI API (if OPENAI_API_KEY is configured).
-    
-    If AI calls fail or timeout, returns None so local truthful template
-    explanations are used automatically. Core recommender engine NEVER breaks.
     """
-    # 1. Try local Ollama first
     ollama_host = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     ollama_model = os.getenv("OLLAMA_MODEL", "llama3.2")
+
     try:
+        ollama_url = f"{ollama_host}/api/generate"
+        _validate_http_url(ollama_url)
         prompt = (
             f"In 1 short sentence (under 18 words), explain why a reader interested in "
             f"'{user_context}' should read '{book_title}' by {book_author} ({book_category}). "
@@ -41,24 +50,28 @@ def generate_grounded_explanation(
             "options": {"temperature": 0.2, "num_predict": 40},
         }
         req = urllib.request.Request(
-            f"{ollama_host}/api/generate",
+            ollama_url,
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=3.5) as resp:
+        with urllib.request.urlopen(req, timeout=3.5) as resp:  # nosec B310
             data = json.loads(resp.read().decode("utf-8"))
             text = (data.get("response") or "").strip().strip('"')
             if text:
                 return text
-    except Exception as e:
-        logger.debug("Local Ollama explanation unavailable: %s", e)
+    except Exception as exc:
+        logger.debug("Local Ollama explanation unavailable: %s", exc)
 
-    # 2. Try Gemini API if key is present
     gemini_key = os.getenv("GEMINI_API_KEY")
     if gemini_key:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={gemini_key}"
+            url = (
+                "https://generativelanguage.googleapis.com/"
+                "v1beta/models/gemini-1.5-flash:generateContent"
+                f"?key={gemini_key}"
+            )
+            _validate_http_url(url, allowed_host=GEMINI_API_HOST)
             prompt = (
                 f"In 1 short sentence (under 15 words), explain why a reader interested in "
                 f"'{user_context}' should read '{book_title}' by {book_author} ({book_category})."
@@ -73,12 +86,12 @@ def generate_grounded_explanation(
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
+            with urllib.request.urlopen(req, timeout=3.0) as resp:  # nosec B310
                 data = json.loads(resp.read().decode("utf-8"))
                 text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
                 if text:
                     return text
-        except Exception as e:
-            logger.debug("External Gemini explanation unavailable: %s", e)
+        except Exception as exc:
+            logger.debug("External Gemini explanation unavailable: %s", exc)
 
     return None

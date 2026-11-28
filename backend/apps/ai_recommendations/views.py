@@ -7,8 +7,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 
-from apps.books.models import Book, Rating
-from apps.books.serializers import BookSerializer
+from apps.books.models import Book
 from .models import UserBookInteraction
 from .serializers import RecommendedBookSerializer, UserBookInteractionSerializer
 from .services.hybrid import hybrid_recommender, get_accessible_book_ids
@@ -36,7 +35,9 @@ class RecommendationsView(APIView):
 
     def get(self, request):
         limit = get_limit(request, default=10)
-        available_only = request.query_params.get("available_only", "").lower() in ("true", "1", "yes")
+        available_only = request.query_params.get(
+            "available_only", "").lower() in (
+            "true", "1", "yes")
 
         category_id = None
         if "category" in request.query_params:
@@ -87,7 +88,9 @@ class ForMeView(APIView):
 
     def get(self, request):
         limit = get_limit(request, default=10)
-        available_only = request.query_params.get("available_only", "").lower() in ("true", "1", "yes")
+        available_only = request.query_params.get(
+            "available_only", "").lower() in (
+            "true", "1", "yes")
 
         recommendations = hybrid_recommender.recommend(
             user=request.user,
@@ -108,7 +111,8 @@ class SimilarView(APIView):
 
     def get(self, request, book_id):
         limit = get_limit(request, default=6)
-        accessible_ids = get_accessible_book_ids(request.user if request.user.is_authenticated else None)
+        accessible_ids = get_accessible_book_ids(
+            request.user if request.user.is_authenticated else None)
 
         try:
             target_book = Book.objects.get(pk=book_id)
@@ -116,7 +120,8 @@ class SimilarView(APIView):
             return Response({"detail": "Book not found."}, status=status.HTTP_404_NOT_FOUND)
 
         if target_book.id not in accessible_ids:
-            return Response({"detail": "You do not have permission to view this book."}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"detail": "You do not have permission to view this book."},
+                            status=status.HTTP_403_FORBIDDEN)
 
         similar_candidates = content_recommender.get_similar_books(
             book_id=book_id,
@@ -154,7 +159,8 @@ class PopularBooksView(APIView):
 
     def get(self, request):
         limit = get_limit(request, default=8)
-        accessible_ids = get_accessible_book_ids(request.user if request.user.is_authenticated else None)
+        accessible_ids = get_accessible_book_ids(
+            request.user if request.user.is_authenticated else None)
 
         books = (
             Book.objects.filter(id__in=accessible_ids)
@@ -190,7 +196,8 @@ class TrendingBooksView(APIView):
 
     def get(self, request):
         limit = get_limit(request, default=8)
-        accessible_ids = get_accessible_book_ids(request.user if request.user.is_authenticated else None)
+        accessible_ids = get_accessible_book_ids(
+            request.user if request.user.is_authenticated else None)
         cutoff_date = timezone.now().date() - timedelta(days=30)
 
         books = (

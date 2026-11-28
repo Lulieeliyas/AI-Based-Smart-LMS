@@ -66,6 +66,32 @@ const reportService = {
       responseType: 'blob',
     });
   },
+
+  // Report submission and forwarding workflow
+  listSubmissions: () => apiClient.get('/reports/submissions/'),
+
+  createSubmission: (formData) =>
+    apiClient.post('/reports/submissions/', formData),
+
+  reviewSubmission: (id, data) =>
+    apiClient.post(`/reports/submissions/${id}/review/`, data),
+
+  exportSubmission: (id, format) =>
+    apiClient.post(`/reports/submissions/${id}/export/`, { format }),
+
+  forwardSubmission: (id) =>
+    apiClient.post(`/reports/submissions/${id}/forward/`),
+
+  listForwardedSubmissions: () =>
+    apiClient.get('/reports/forwarded/'),
+
+  receiveSubmission: (id, data = {}) =>
+    apiClient.post(`/reports/forwarded/${id}/receive/`, data),
+
+  downloadSubmissionFile: (id, fileType) =>
+    apiClient.get(`/reports/submissions/${id}/files/${fileType}/`, {
+      responseType: 'blob',
+    }),
 };
 
 export default reportService;

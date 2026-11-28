@@ -12,30 +12,24 @@ from apps.notifications.models import Notification
 from apps.fines.models import Fine, FinePayment
 
 from .models import BorrowRecord
-from django.utils import timezone
 
 
 def get_borrowing_period(user):
     """
-    Return the borrowing period according to the approved
-    role and trusted department in AuthorizedUser.
+    Determine the borrowing period from the approved role
+    and trusted admin-managed AuthorizedUser department.
 
     Academic staff: 30 days
     Health students: 30 days
     Law students: 30 days
-    Everyone else: 14 days
+    Other users: 14 days
     """
-
     if not user.is_approved_member():
-        raise ValueError(
-            "Your account is not approved to borrow books."
-        )
+        raise ValueError("Your account is not approved to borrow books.")
 
-    # Academic staff receive 30 days.
     if user.role == "academic_staff":
         return settings.BORROW_DAYS_ACADEMIC_STAFF
 
-    # Only students are eligible for the Health/Law exception.
     if user.role == "student" and user.student_id:
         authorized_user = AuthorizedUser.objects.filter(
             student_id__iexact=user.student_id,
@@ -43,29 +37,19 @@ def get_borrowing_period(user):
         ).only("department").first()
 
         if authorized_user:
-            trusted_department = (
-                authorized_user.department or ""
-            ).strip().casefold()
+            department = (authorized_user.department or "").strip().casefold()
 
-            if "health" in trusted_department:
+            if "health" in department:
                 return settings.BORROW_DAYS_HEALTH_STUDENT
 
-            if "law" in trusted_department:
+            if "law" in department:
                 return settings.BORROW_DAYS_LAW_STUDENT
 
-    # All other users receive the standard borrowing period.
     return settings.BORROW_DAYS_OTHER
 
 
 def calculate_overdue_fine(due_date, calculation_date=None):
-    """
-    Calculate overdue fine using the configured daily rate.
-
-    Fine = overdue days * daily fine rate.
-    Currency: ETB.
-    """
-
-    calculation_date = calculation_date or date.today()
+    calculation_date = calculation_date or timezone.localdate()
 
     if calculation_date <= due_date:
         return Decimal("0.00")
@@ -75,10 +59,6 @@ def calculate_overdue_fine(due_date, calculation_date=None):
 
     return (daily_rate * days_late).quantize(Decimal("0.01"))
 
-
-# ==========================================
-# NOTIFICATION HELPER
-# ==========================================
 
 def _notify(user, title, message):
     if user:
@@ -90,22 +70,11 @@ def _notify(user, title, message):
         )
 
 
-# ==========================================
-# STUDENT: REQUEST A BOOK
-# ==========================================
+# STUDENT: SUBMIT A BORROWING REQUEST
 
 @transaction.atomic
 def issue_book(user, book_id):
 
-    if not user.is_approved_member():
-        raise ValueError(
-            "Your account is not approved to borrow books."
-        )
-
-    if not user.can_borrow():
-         raise ValueError(
-        "You have reached your borrowing limit."
-    )
     try:
         book = Book.objects.select_for_update().get(id=book_id)
     except Book.DoesNotExist:
@@ -123,13 +92,11 @@ def issue_book(user, book_id):
         BorrowRecord.Status.READY_TO_RETURN,
     ]
 
-    existing = BorrowRecord.objects.filter(
+    if BorrowRecord.objects.filter(
         user=user,
         book=book,
         status__in=active_statuses,
-    ).exists()
-
-    if existing:
+    ).exists():
         raise ValueError(
             "You already have an active request or borrowing for this book."
         )
@@ -143,8 +110,7 @@ def issue_book(user, book_id):
         status=BorrowRecord.Status.PENDING,
     )
 
-    # Available copies are decreased only after librarian approval.
-
+    # Inventory is reduced only after librarian approval.
     _notify(
         user,
         "Borrowing Request Submitted",
@@ -154,62 +120,37 @@ def issue_book(user, book_id):
     return record
 
 
-# ==========================================
-# LIBRARIAN: APPROVE BORROW REQUEST
-# ==========================================
+# LIBRARIAN: APPROVE A BORROWING REQUEST
 
 @transaction.atomic
 def approve_borrow(record_id, librarian):
-
-    record = BorrowRecord.objects.select_for_update().get(
-        id=record_id
-    )
+    record = BorrowRecord.objects.select_for_update().get(id=record_id)
 
     if record.status != BorrowRecord.Status.PENDING:
-        raise ValueError(
-            "Only pending requests can be approved."
-        )
+        raise ValueError("Only pending requests can be approved.")
 
-    if not record.user.is_approved_member():
-        raise ValueError(
-            "This student's account is not approved."
-        )
+    borrowing_days = get_borrowing_period(record.user)
 
     if (
         record.user.get_active_borrowings_count()
         >= record.user.max_books_allowed
     ):
-         raise ValueError(
-            "This student has reached their borrowing limit."
-        )
+        raise ValueError("This user has reached their borrowing limit.")
 
-    book = Book.objects.select_for_update().get(
-        id=record.book_id
-    )
+    book = Book.objects.select_for_update().get(id=record.book_id)
 
     if book.available_copies <= 0:
-        raise ValueError(
-            "No available copies. Cannot approve this request."
-        )
+        raise ValueError("No available copies. Cannot approve this request.")
+
+    today = timezone.localdate()
 
     book.available_copies -= 1
     book.save(update_fields=["available_copies"])
 
-    today = date.today()
-
     record.status = BorrowRecord.Status.ISSUED
     record.issue_date = today
-    record.due_date = today + timedelta(
-        days=settings.BORROW_DAYS
-    )
-
-    record.save(
-        update_fields=[
-            "status",
-            "issue_date",
-            "due_date",
-        ]
-    )
+    record.due_date = today + timedelta(days=borrowing_days)
+    record.save(update_fields=["status", "issue_date", "due_date"])
 
     _notify(
         record.user,
@@ -226,15 +167,10 @@ def approve_borrow(record_id, librarian):
 
 @transaction.atomic
 def reject_borrow(record_id, librarian):
-
-    record = BorrowRecord.objects.select_for_update().get(
-        id=record_id
-    )
+    record = BorrowRecord.objects.select_for_update().get(id=record_id)
 
     if record.status != BorrowRecord.Status.PENDING:
-        raise ValueError(
-            "Only pending requests can be rejected."
-        )
+        raise ValueError("Only pending requests can be rejected.")
 
     record.status = BorrowRecord.Status.REJECTED
     record.save(update_fields=["status"])
@@ -248,13 +184,10 @@ def reject_borrow(record_id, librarian):
     return record
 
 
-# ==========================================
 # STUDENT: REQUEST BOOK RETURN
-# ==========================================
 
 @transaction.atomic
 def request_return(user, record_id):
-
     record = BorrowRecord.objects.select_for_update().get(
         id=record_id,
         user=user,
@@ -266,19 +199,11 @@ def request_return(user, record_id):
     ]
 
     if record.status not in allowed_statuses:
-        raise ValueError(
-            "Only issued or overdue books can be returned."
-        )
+        raise ValueError("Only issued or overdue books can be returned.")
 
     record.status = BorrowRecord.Status.RETURN_REQUESTED
     record.return_requested_at = timezone.now()
-
-    record.save(
-        update_fields=[
-            "status",
-            "return_requested_at",
-        ]
-    )
+    record.save(update_fields=["status", "return_requested_at"])
 
     _notify(
         user,
@@ -289,9 +214,29 @@ def request_return(user, record_id):
     return record
 
 
-# ==========================================
+def _record_fines(record):
+    """Return all fines linked to this borrowing record without duplicates."""
+    fines = list(Fine.objects.filter(borrow_record_id=record.pk))
+    overdue_fine = Fine.objects.filter(
+        overdue_borrow_record_id=record.pk
+    ).first()
+
+    if overdue_fine and all(item.pk != overdue_fine.pk for item in fines):
+        fines.append(overdue_fine)
+
+    return fines
+
+
+def _has_unsettled_fines(record):
+    """A waived fine is settled; other fines require a zero balance."""
+    return any(
+        fine.status not in (Fine.Status.PAID, Fine.Status.WAIVED)
+        and fine.outstanding_balance > Decimal("0.00")
+        for fine in _record_fines(record)
+    )
+
+
 # LIBRARIAN: INSPECT RETURNED BOOK
-# ==========================================
 
 @transaction.atomic
 def inspect_return(
@@ -301,10 +246,9 @@ def inspect_return(
     damage_notes="",
     damage_fine="0",
 ):
-
-    record = BorrowRecord.objects.select_for_update().get(
-        id=record_id
-    )
+    record = BorrowRecord.objects.select_for_update().select_related(
+        "book", "user"
+    ).get(id=record_id)
 
     allowed_statuses = [
         BorrowRecord.Status.RETURN_REQUESTED,
@@ -323,30 +267,19 @@ def inspect_return(
         raise ValueError("Invalid damage condition.")
 
     try:
-        damage_amount = Decimal(str(damage_fine))
+        damage_amount = Decimal(str(damage_fine)).quantize(
+            Decimal("0.01")
+        )
     except (InvalidOperation, TypeError, ValueError):
-        raise ValueError(
-            "Damage fine must be a valid amount."
-        )
+        raise ValueError("Damage fine must be a valid amount.")
 
-    if not damage_amount.is_finite() or damage_amount < 0:
-        raise ValueError(
-            "Damage fine must be a non-negative valid amount."
-        )
+    if not damage_amount.is_finite() or damage_amount < Decimal("0.00"):
+        raise ValueError("Damage fine must be a non-negative valid amount.")
 
-    today = date.today()
-
-    overdue_days = max(
-        (today - record.due_date).days,
-        0,
+    overdue_amount = calculate_overdue_fine(record.due_date)
+    total_fine = (overdue_amount + damage_amount).quantize(
+        Decimal("0.01")
     )
-
-    overdue_amount = (
-        Decimal(overdue_days)
-        * Decimal(str(settings.FINE_PER_DAY))
-    )
-
-    total_fine = overdue_amount + damage_amount
 
     record.damage_status = damage_status
     record.damage_notes = damage_notes
@@ -354,20 +287,37 @@ def inspect_return(
     record.fine = total_fine
     record.inspected_at = timezone.now()
 
-    if total_fine > 0:
-        record.status = BorrowRecord.Status.AWAITING_PAYMENT
-    else:
-        record.status = BorrowRecord.Status.READY_TO_RETURN
+    # Only create a Fine when the inspection produces a positive amount.
+    # Never overwrite an existing Fine or its payment history.
+    if total_fine > Decimal("0.00"):
+        if damage_status == BorrowRecord.DamageStatus.LOST:
+            reason = Fine.Reason.LOST
+        elif damage_amount > Decimal("0.00"):
+            reason = Fine.Reason.DAMAGED
+        else:
+            reason = Fine.Reason.OVERDUE
 
-    record.save(
-        update_fields=[
-            "damage_status",
-            "damage_notes",
-            "damage_fine",
-            "fine",
-            "inspected_at",
-            "status",
-        ]
+        description = (
+            f"Return inspection for '{record.book.title}'. "
+            f"Overdue amount: ETB {overdue_amount}. "
+            f"Damage amount: ETB {damage_amount}. "
+            f"Damage condition: {record.get_damage_status_display()}."
+        )
+
+        Fine.objects.create(
+            user=record.user,
+            borrow_record=record,
+            reason=reason,
+            description=description,
+            amount=total_fine,
+            paid_amount=Decimal("0.00"),
+            status=Fine.Status.UNPAID,
+        )
+
+    record.status = (
+        BorrowRecord.Status.AWAITING_PAYMENT
+        if _has_unsettled_fines(record)
+        else BorrowRecord.Status.READY_TO_RETURN
     )
 
     # Create or update a Fine record in apps.fines only when total_fine > 0.
@@ -427,31 +377,25 @@ def inspect_return(
     _notify(
         record.user,
         "Return Inspection Completed",
-        f"Inspection completed for '{record.book.title}'. Total fine: ETB {total_fine}.",
+        (
+            f"Inspection completed for '{record.book.title}'. "
+            f"Inspection fine: ETB {total_fine}."
+        ),
     )
 
     return record
 
 
-# ==========================================
-# LIBRARIAN: VERIFY FINE PAYMENT
-# ==========================================
+# LIBRARIAN: VERIFY FINE PAYMENT THROUGH CHAPA
 
 @transaction.atomic
-def verify_fine_payment(
-    record_id,
-    librarian,
-    transaction_reference="",
-):
-
-    record = BorrowRecord.objects.select_for_update().get(
-        id=record_id
-    )
+def verify_fine_payment(record_id, librarian, tx_ref=""):
+    record = BorrowRecord.objects.select_for_update().select_related(
+        "book", "user"
+    ).get(id=record_id)
 
     if record.status != BorrowRecord.Status.AWAITING_PAYMENT:
-        raise ValueError(
-            "This borrowing record is not awaiting payment."
-        )
+        raise ValueError("This borrowing record is not awaiting payment.")
 
     fine = (
         Fine.objects
@@ -501,25 +445,23 @@ def verify_fine_payment(
     _notify(
         record.user,
         "Fine Payment Verified",
-        f"Your payment of ETB {fine.amount} was verified. Please complete the return with the librarian.",
+        (
+            f"Your Chapa payment (reference: {tx_ref}) was verified. "
+            "All fines for this borrowing record are settled. "
+            "Please complete the return with the librarian."
+        ),
     )
 
     return record
 
 
-# ==========================================
 # LIBRARIAN: FINALIZE BOOK RETURN
-# ==========================================
 
 @transaction.atomic
 def finalize_return(record_id, librarian):
-
-    record = (
-        BorrowRecord.objects
-        .select_for_update()
-        .select_related("book", "user")
-        .get(id=record_id)
-    )
+    record = BorrowRecord.objects.select_for_update().select_related(
+        "book", "user"
+    ).get(id=record_id)
 
     if record.status in (
         BorrowRecord.Status.RETURN_REQUESTED,
@@ -536,7 +478,7 @@ def finalize_return(record_id, librarian):
             "Complete inspection and any required payment before finalizing the return."
         )
 
-    if record.fine > 0:
+    linked_fines = _record_fines(record)
 
         unsettled = Fine.objects.filter(
             borrow_record=record,
@@ -550,24 +492,18 @@ def finalize_return(record_id, librarian):
             )
 
     record.status = BorrowRecord.Status.RETURNED
-    record.return_date = date.today()
+    record.return_date = timezone.localdate()
     record.return_confirmed_by = librarian
 
-    record.save(
-        update_fields=[
-            "status",
-            "return_date",
-            "return_confirmed_by",
-        ]
-    )
-
-    # A lost book must not be added back to available inventory.
+    record.save(update_fields=[
+        "status",
+        "return_date",
+        "return_confirmed_by",
+    ])
 
     if record.damage_status != BorrowRecord.DamageStatus.LOST:
         record.book.available_copies += 1
-        record.book.save(
-            update_fields=["available_copies"]
-        )
+        record.book.save(update_fields=["available_copies"])
 
     _notify(
         record.user,
@@ -578,9 +514,7 @@ def finalize_return(record_id, librarian):
     return record
 
 
-# ==========================================
 # SYSTEM: MARK OVERDUE BORROWINGS
-# ==========================================
 
 @transaction.atomic
 def librarian_direct_issue(librarian, target_user, book_id, custom_due_date=None, due_days=None):
@@ -665,11 +599,13 @@ def renew_borrowing(record_id, user_or_staff, extra_days=14):
 
 @transaction.atomic
 def mark_overdue_records():
-
-    today = date.today()
+    today = timezone.localdate()
 
     overdue_records = BorrowRecord.objects.filter(
-        status=BorrowRecord.Status.ISSUED,
+        status__in=[
+            BorrowRecord.Status.ISSUED,
+            BorrowRecord.Status.OVERDUE,
+        ],
         due_date__lt=today,
     )
 

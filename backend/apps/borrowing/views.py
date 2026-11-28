@@ -38,7 +38,6 @@ class IsLibrarianOrAdmin(permissions.BasePermission):
 
 
 class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
-
     serializer_class = BorrowRecordSerializer
     permission_classes = [permissions.IsAuthenticated]
 
@@ -64,13 +63,10 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
             "user",
             "book",
             "book__category",
+            "return_confirmed_by",
         )
 
-        if user.role in (
-            "librarian",
-            "admin",
-            "digital_officer",
-        ):
+        if user.role == "librarian":
             return queryset
 
         return queryset.filter(user=user)
@@ -82,39 +78,24 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
             "digital_officer",
         ):
             return Response(
-                {
-                    "detail": (
-                        "You do not have permission to access "
-                        "all borrowing records."
-                    )
-                },
+                {"detail": "You do not have permission to access all borrowing records."},
                 status=403,
             )
 
         return None
 
-    # ------------------------------------------------
     # CHECK BORROWING ELIGIBILITY
-    # ------------------------------------------------
 
-    @action(
-        detail=False,
-        methods=["get"],
-        url_path="can-borrow",
-    )
+    @action(detail=False, methods=["get"], url_path="can-borrow")
     def can_borrow(self, request):
-
         user = request.user
-
         approved = user.is_approved_member()
         within_limit = user.can_borrow()
 
         return Response({
             "can_borrow": approved and within_limit,
             "is_approved_member": approved,
-            "active_borrowings_count": (
-                user.get_active_borrowings_count()
-            ),
+            "active_borrowings_count": user.get_active_borrowings_count(),
             "max_books_allowed": user.max_books_allowed,
             "message": (
                 "You are eligible to borrow books."
@@ -164,13 +145,8 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
                 record = issue_book(request.user, int(book_id))
         except (ValueError, TypeError) as exc:
             return Response({"detail": str(exc)}, status=400)
-        except Exception as exc:
-            return Response({"detail": str(exc)}, status=400)
 
-        return Response(
-            self.get_serializer(record).data,
-            status=201,
-        )
+        return Response(self.get_serializer(record).data, status=201)
 
     # -----------------------------------------
     # LIBRARIAN: DIRECT ISSUE TO MEMBER
@@ -237,17 +213,13 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="pending-requests",
     )
     def pending_requests(self, request):
-        qs = self.get_queryset().filter(
+        queryset = self.get_queryset().filter(
             status=BorrowRecord.Status.PENDING
         ).order_by("issue_date")
 
-        return Response(
-            self.get_serializer(qs, many=True).data
-        )
+        return Response(self.get_serializer(queryset, many=True).data)
 
-    # -----------------------------------------
-    # LIBRARIAN: APPROVE BORROW REQUEST
-    # -----------------------------------------
+    # LIBRARIAN: APPROVE REQUEST
 
     @action(
         detail=True,
@@ -256,21 +228,16 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="approve",
     )
     def approve_request(self, request, pk=None):
+        record = self.get_object()
+
         try:
-            record = approve_borrow(pk, request.user)
+            record = approve_borrow(record.pk, request.user)
         except Exception as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=400,
-            )
+            return Response({"detail": str(exc)}, status=400)
 
-        return Response(
-            self.get_serializer(record).data
-        )
+        return Response(self.get_serializer(record).data)
 
-    # -----------------------------------------
-    # LIBRARIAN: REJECT BORROW REQUEST
-    # -----------------------------------------
+    # LIBRARIAN: REJECT REQUEST
 
     @action(
         detail=True,
@@ -279,27 +246,18 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="reject",
     )
     def reject_request(self, request, pk=None):
+        record = self.get_object()
+
         try:
-            record = reject_borrow(pk, request.user)
+            record = reject_borrow(record.pk, request.user)
         except Exception as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=400,
-            )
+            return Response({"detail": str(exc)}, status=400)
 
-        return Response(
-            self.get_serializer(record).data
-        )
+        return Response(self.get_serializer(record).data)
 
-    # -----------------------------------------
     # STUDENT: REQUEST BOOK RETURN
-    # -----------------------------------------
 
-    @action(
-        detail=True,
-        methods=["post"],
-        url_path="return",
-    )
+    @action(detail=True, methods=["post"], url_path="return")
     def return_book(self, request, pk=None):
         try:
             record = request_return(
@@ -327,13 +285,11 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="return-requests",
     )
     def return_requests(self, request):
-        qs = self.get_queryset().filter(
+        queryset = self.get_queryset().filter(
             status=BorrowRecord.Status.RETURN_REQUESTED
         )
 
-        return Response(
-            self.get_serializer(qs, many=True).data
-        )
+        return Response(self.get_serializer(queryset, many=True).data)
 
     # -----------------------------------------
     # LIBRARIAN: INSPECT RETURNED BOOK
@@ -346,19 +302,18 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="inspect-return",
     )
     def inspect_return_action(self, request, pk=None):
+        record = self.get_object()
+
         try:
             record = inspect_return(
-                pk,
+                record.pk,
                 request.user,
                 request.data.get("damage_status", "none"),
                 request.data.get("damage_notes", ""),
                 request.data.get("damage_fine", "0"),
             )
         except Exception as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=400,
-            )
+            return Response({"detail": str(exc)}, status=400)
 
         return Response(
             self.get_serializer(record).data
@@ -366,7 +321,6 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
 
     # -----------------------------------------
     # LIBRARIAN: VERIFY FINE PAYMENT
-    # -----------------------------------------
 
     @action(
         detail=True,
@@ -375,25 +329,21 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="verify-payment",
     )
     def verify_payment_action(self, request, pk=None):
+        record = self.get_object()
+
         try:
             record = verify_fine_payment(
-                pk,
+                record.pk,
                 request.user,
-                request.data.get("transaction_reference", ""),
+                request.data.get("tx_ref")
+                or request.data.get("transaction_reference", ""),
             )
         except Exception as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=400,
-            )
+            return Response({"detail": str(exc)}, status=400)
 
-        return Response(
-            self.get_serializer(record).data
-        )
+        return Response(self.get_serializer(record).data)
 
-    # -----------------------------------------
-    # LIBRARIAN: FINALIZE BOOK RETURN
-    # -----------------------------------------
+    # LIBRARIAN: FINALIZE RETURN
 
     @action(
         detail=True,
@@ -402,19 +352,25 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="finalize-return",
     )
     def finalize_return_action(self, request, pk=None):
+        record = self.get_object()
+
         try:
-            record = finalize_return(
-                pk,
-                request.user,
-            )
+            record = finalize_return(record.pk, request.user)
         except Exception as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=400,
-            )
+            return Response({"detail": str(exc)}, status=400)
+
+        return Response(self.get_serializer(record).data)
+
+    # ALL BORROWING RECORDS
+
+    @action(detail=False, methods=["get"], url_path="all")
+    def all_borrowings(self, request):
+        denied = self.staff_only(request)
+        if denied:
+            return denied
 
         return Response(
-            self.get_serializer(record).data
+            self.get_serializer(self.get_queryset(), many=True).data
         )
 
     # -----------------------------------------
@@ -425,50 +381,40 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         detail=False,
         methods=["get"],
         permission_classes=[IsLibrarianOrAdmin],
+        url_path="statistics",
     )
     def statistics(self, request):
-        qs = BorrowRecord.objects.all()
-        today = date.today()
+        queryset = self.get_queryset()
+        today = timezone.localdate()
 
         return Response({
-            "total_borrowings": qs.count(),
-
-            "pending_requests": qs.filter(
+            "total_borrowings": queryset.count(),
+            "pending_requests": queryset.filter(
                 status=BorrowRecord.Status.PENDING
             ).count(),
-
-            "active_borrowings": qs.filter(
+            "active_borrowings": queryset.filter(
                 status__in=[
                     BorrowRecord.Status.ISSUED,
                     BorrowRecord.Status.OVERDUE,
                 ]
             ).count(),
-
-            "overdue_borrowings": qs.filter(
+            "overdue_borrowings": queryset.filter(
                 Q(status=BorrowRecord.Status.OVERDUE)
-                | Q(
-                    status=BorrowRecord.Status.ISSUED,
-                    due_date__lt=today,
-                )
+                | Q(status=BorrowRecord.Status.ISSUED, due_date__lt=today)
             ).count(),
-
-            "returned_borrowings": qs.filter(
+            "returned_borrowings": queryset.filter(
                 status=BorrowRecord.Status.RETURNED
             ).count(),
-
-            "return_requests": qs.filter(
+            "return_requests": queryset.filter(
                 status=BorrowRecord.Status.RETURN_REQUESTED
             ).count(),
-
-            "student_borrowings": qs.filter(
+            "student_borrowings": queryset.filter(
                 user__role="student"
             ).count(),
-
-            "staff_borrowings": qs.filter(
+            "staff_borrowings": queryset.filter(
                 user__role="academic_staff"
             ).count(),
-
-            "recent_borrowings": qs.filter(
+            "recent_borrowings": queryset.filter(
                 issue_date__gte=today.replace(day=1)
             ).count(),
         })

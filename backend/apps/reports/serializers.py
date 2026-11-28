@@ -1,10 +1,11 @@
 from rest_framework import serializers
 from .models import Report, ReportSchedule
 
+
 class ReportSerializer(serializers.ModelSerializer):
     generated_by_name = serializers.CharField(source='generated_by.username', read_only=True)
     file_url = serializers.SerializerMethodField()
-    
+
     class Meta:
         model = Report
         fields = [
@@ -14,7 +15,7 @@ class ReportSerializer(serializers.ModelSerializer):
             'schedule_frequency', 'next_schedule', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'generated_at', 'created_at', 'updated_at']
-    
+
     def get_file_url(self, obj):
         if obj.file:
             request = self.context.get('request')
@@ -24,7 +25,7 @@ class ReportSerializer(serializers.ModelSerializer):
 
 class ReportScheduleSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.username', read_only=True)
-    
+
     class Meta:
         model = ReportSchedule
         fields = [
