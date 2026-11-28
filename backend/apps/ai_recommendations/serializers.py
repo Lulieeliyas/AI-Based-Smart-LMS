@@ -1,5 +1,4 @@
 from rest_framework import serializers
-from apps.books.models import Book
 from apps.books.serializers import BookSerializer
 from .models import UserBookInteraction
 
@@ -14,7 +13,10 @@ class RecommendedBookSerializer(serializers.Serializer):
     title = serializers.CharField(source="book.title")
     author = serializers.CharField(source="book.author")
     category = serializers.PrimaryKeyRelatedField(source="book.category", read_only=True)
-    category_name = serializers.CharField(source="book.category.name", read_only=True, allow_null=True)
+    category_name = serializers.CharField(
+        source="book.category.name",
+        read_only=True,
+        allow_null=True)
     isbn = serializers.CharField(source="book.isbn", allow_null=True)
     publisher = serializers.CharField(source="book.publisher", allow_blank=True)
     published_year = serializers.IntegerField(source="book.published_year", allow_null=True)

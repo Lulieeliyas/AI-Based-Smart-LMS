@@ -11,6 +11,7 @@
     --admin-muted: #748197;
     --admin-border: #e8edf3;
     --admin-surface: #ffffff;
+
     color: var(--admin-text);
     padding-bottom: 28px;
 }
@@ -19,7 +20,9 @@
     box-sizing: border-box;
 }
 
-/* Welcome panel */
+/* =========================================
+   WELCOME PANEL - GREEN DESIGN
+========================================= */
 
 .admin-welcome {
     position: relative;
@@ -28,29 +31,30 @@
     align-items: center;
     justify-content: space-between;
     gap: 24px;
-    min-height: 175px;
-    padding: 30px 34px;
-    margin-bottom: 30px;
+    min-height: 168px;
+    padding: 30px 32px;
+    margin-bottom: 24px;
     color: #ffffff;
     background: linear-gradient(
         115deg,
-        var(--admin-navy) 0%,
-        var(--admin-navy-light) 65%,
-        #176e78 100%
+        #103f37 0%,
+        #145f50 55%,
+        #176e5c 100%
     );
-    border-radius: 14px;
-    box-shadow: 0 8px 24px rgba(23, 43, 77, 0.12);
+    border-radius: 18px;
+    box-shadow: 0 8px 24px rgba(16, 63, 55, 0.12);
 }
 
 .admin-welcome-content {
     position: relative;
-    z-index: 1;
+    z-index: 2;
+    min-width: 0;
 }
 
 .admin-welcome-eyebrow {
     display: inline-block;
-    margin-bottom: 9px;
-    color: #b9d9e2;
+    margin-bottom: 10px;
+    color: #b9e4d8;
     font-size: 0.75rem;
     font-weight: 700;
     letter-spacing: 1.5px;
@@ -64,25 +68,54 @@
     font-weight: 700;
 }
 
+.admin-welcome-inline-icon {
+    margin-left: 5px;
+    color: #ffffff;
+    font-size: 1.8rem;
+}
+
 .admin-welcome p {
     max-width: 620px;
     margin: 0;
-    color: #dce7f1;
+    color: #dcefe9;
     font-size: 0.94rem;
     line-height: 1.6;
 }
 
-.admin-welcome-decoration {
-    position: absolute;
-    right: 45px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: rgba(255, 255, 255, 0.10);
-    font-size: 112px;
-    pointer-events: none;
+/* Refresh data button */
+
+.admin-welcome-refresh {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 12px 17px;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 11px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    transition: all 0.2s ease;
 }
 
-/* Section headings */
+.admin-welcome-refresh:hover:not(:disabled) {
+    color: #145f50;
+    background: #ffffff;
+    border-color: #ffffff;
+}
+
+.admin-welcome-refresh:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+}
+
+/* =========================================
+   SECTION HEADINGS
+========================================= */
 
 .admin-section-heading {
     display: flex;
@@ -105,7 +138,9 @@
     font-size: 0.84rem;
 }
 
-/* Statistics */
+/* =========================================
+   STATISTICS
+========================================= */
 
 .admin-stats-section {
     margin-bottom: 30px;
@@ -220,7 +255,9 @@
     line-height: 1.4;
 }
 
-/* Live indicator */
+/* =========================================
+   LIVE INDICATOR
+========================================= */
 
 .admin-live-indicator {
     display: inline-flex;
@@ -242,7 +279,9 @@
     border-radius: 50%;
 }
 
-/* Outstanding fines */
+/* =========================================
+   OUTSTANDING FINES
+========================================= */
 
 .admin-fines-summary {
     display: flex;
@@ -289,7 +328,9 @@
     white-space: nowrap;
 }
 
-/* Refresh button */
+/* =========================================
+   EXISTING REFRESH BUTTON
+========================================= */
 
 .admin-refresh-button {
     display: inline-flex;
@@ -316,7 +357,9 @@
     opacity: 0.65;
 }
 
-/* Loading and error */
+/* =========================================
+   LOADING AND ERROR
+========================================= */
 
 .admin-dashboard-state {
     padding: 45px 20px;
@@ -349,7 +392,9 @@
     font-size: 0.87rem;
 }
 
-/* Administration feature panels */
+/* =========================================
+   ADMINISTRATION FEATURE PANELS
+========================================= */
 
 .admin-features-section {
     margin-top: 32px;
@@ -459,7 +504,9 @@
     font-size: 0.95rem;
 }
 
-/* Responsive layout */
+/* =========================================
+   RESPONSIVE LAYOUT
+========================================= */
 
 @media (max-width: 1100px) {
     .admin-stats-grid {
@@ -473,13 +520,19 @@
 
 @media (max-width: 576px) {
     .admin-welcome {
-        min-height: 150px;
+        min-height: 165px;
+        flex-wrap: wrap;
+        gap: 17px;
         padding: 23px 20px;
     }
 
-    .admin-welcome-decoration {
-        right: 10px;
-        font-size: 75px;
+    .admin-welcome-refresh {
+        padding: 9px 13px;
+        font-size: 0.8rem;
+    }
+
+    .admin-welcome-inline-icon {
+        font-size: 1.4rem;
     }
 
     .admin-stats-grid {
@@ -517,4 +570,3 @@
         padding-left: 56px;
     }
 }
-

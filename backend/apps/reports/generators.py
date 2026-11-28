@@ -1,15 +1,14 @@
 from django.utils import timezone
-from django.db.models import Count, Sum, Q
-from datetime import datetime, timedelta
+from django.db.models import Count
+from datetime import timedelta
 from .models import Report
-from .analytics import LibraryAnalytics
 from apps.books.models import Book
 from apps.borrowing.models import BorrowRecord
 from apps.users.models import User
-from apps.digital_resources.models import DigitalResource
+
 
 class ReportGenerator:
-    
+
     @staticmethod
     def generate_book_circulation_report(user):
         """Generate book circulation report with real data."""
@@ -19,12 +18,12 @@ class ReportGenerator:
         borrowed_books = BorrowRecord.objects.filter(status__in=['borrowed', 'overdue']).count()
         overdue_books = BorrowRecord.objects.filter(status='overdue').count()
         total_borrowings = BorrowRecord.objects.count()
-        
+
         # Get monthly borrowings for the last 6 months
         monthly_data = []
         today = timezone.now().date()
         for i in range(5, -1, -1):
-            month_start = (today.replace(day=1) - timedelta(days=30*i))
+            month_start = (today.replace(day=1) - timedelta(days=30 * i))
             month_end = (month_start + timedelta(days=32)).replace(day=1)
             count = BorrowRecord.objects.filter(
                 borrow_date__date__gte=month_start,
@@ -34,12 +33,12 @@ class ReportGenerator:
                 'month': month_start.strftime('%b'),
                 'count': count
             })
-        
+
         # Get popular books
         popular_books = Book.objects.annotate(
             borrow_count=Count('borrowings')
         ).order_by('-borrow_count')[:10]
-        
+
         popular_books_data = [
             {
                 'title': book.title,
@@ -49,7 +48,7 @@ class ReportGenerator:
             }
             for book in popular_books if book.borrow_count > 0
         ]
-        
+
         data = {
             'report_type': 'book_circulation',
             'generated_at': timezone.now().isoformat(),
@@ -61,7 +60,7 @@ class ReportGenerator:
             'monthly_data': monthly_data,
             'popular_books': popular_books_data,
         }
-        
+
         report = Report.objects.create(
             title='Book Circulation Report',
             report_type='book_circulation',
@@ -75,10 +74,10 @@ class ReportGenerator:
         """Generate user activity report with real data."""
         total_users = User.objects.count()
         active_users = User.objects.filter(is_active=True).count()
-        
+
         # Get users by role
         users_by_role = User.objects.values('role').annotate(count=Count('id'))
-        
+
         data = {
             'report_type': 'user_activity',
             'generated_at': timezone.now().isoformat(),
@@ -87,7 +86,7 @@ class ReportGenerator:
             'inactive_users': total_users - active_users,
             'users_by_role': list(users_by_role),
         }
-        
+
         report = Report.objects.create(
             title='User Activity Report',
             report_type='user_activity',
@@ -102,7 +101,7 @@ class ReportGenerator:
         overdue_borrowings = BorrowRecord.objects.filter(
             status='overdue'
         ).select_related('user', 'book')
-        
+
         overdue_data = [
             {
                 'book_title': b.book.title,
@@ -115,14 +114,14 @@ class ReportGenerator:
             }
             for b in overdue_borrowings
         ]
-        
+
         data = {
             'report_type': 'overdue_books',
             'generated_at': timezone.now().isoformat(),
             'total_overdue': overdue_borrowings.count(),
             'overdue_items': overdue_data,
         }
-        
+
         report = Report.objects.create(
             title='Overdue Books Report',
             report_type='overdue_books',
@@ -137,7 +136,7 @@ class ReportGenerator:
         popular_books = Book.objects.annotate(
             borrow_count=Count('borrowings')
         ).order_by('-borrow_count')[:20]
-        
+
         books_data = [
             {
                 'title': book.title,
@@ -149,14 +148,14 @@ class ReportGenerator:
             }
             for book in popular_books if book.borrow_count > 0
         ]
-        
+
         data = {
             'report_type': 'popular_books',
             'generated_at': timezone.now().isoformat(),
             'total_popular_books': len(books_data),
             'books': books_data,
         }
-        
+
         report = Report.objects.create(
             title='Popular Books Report',
             report_type='popular_books',
@@ -171,14 +170,14 @@ class ReportGenerator:
         total_books = Book.objects.count()
         available_books = Book.objects.filter(available_quantity__gt=0).count()
         borrowed_books = BorrowRecord.objects.filter(status__in=['borrowed', 'overdue']).count()
-        
+
         # Books by category
         category_data = Book.objects.values(
             'category__name'
         ).annotate(
             count=Count('id')
         ).order_by('-count')
-        
+
         # Recently added books
         recent_books = Book.objects.order_by('-created_at')[:10]
         recent_books_data = [
@@ -190,7 +189,7 @@ class ReportGenerator:
             }
             for book in recent_books
         ]
-        
+
         data = {
             'report_type': 'inventory',
             'generated_at': timezone.now().isoformat(),
@@ -201,7 +200,7 @@ class ReportGenerator:
             'categories': list(category_data),
             'recent_books': recent_books_data,
         }
-        
+
         report = Report.objects.create(
             title='Inventory Report',
             report_type='inventory',

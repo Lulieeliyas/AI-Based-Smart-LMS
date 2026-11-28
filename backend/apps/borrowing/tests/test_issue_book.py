@@ -1,4 +1,3 @@
-from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -63,8 +62,11 @@ class BookIssuingDueDateTests(TestCase):
             expected_days,
         )
 
+        # A pending request does not reserve inventory.
+        self.assertEqual(record.status, BorrowRecord.Status.PENDING)
+
         book.refresh_from_db()
-        self.assertEqual(book.available_copies, 4)
+        self.assertEqual(book.available_copies, 5)
 
     def test_health_student_receives_30_days(self):
         user = self.create_user(
@@ -101,4 +103,3 @@ class BookIssuingDueDateTests(TestCase):
         user.save(update_fields=["department"])
 
         self.assert_borrowing_period(user, 14)
-

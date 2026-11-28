@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import recommendationService from '../../services/recommendationService';
 
 const Recommendations = ({ embedded = false }) => {
-  const { user, isAuthenticated } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [recommendations, setRecommendations] = useState([]);
   const [popularBooks, setPopularBooks] = useState([]);
   const [trendingBooks, setTrendingBooks] = useState([]);
@@ -13,18 +13,60 @@ const Recommendations = ({ embedded = false }) => {
   const [generating, setGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState('personalized');
   const [availableOnly, setAvailableOnly] = useState(false);
-  const [error, setError] = useState('');
+    const [error, setError] = useState('');
 
   // AI Librarian State
   const [aiQuery, setAiQuery] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState(null);
 
-  useEffect(() => {
-    fetchAllData();
+  const fetchRecommendations = useCallback(async () => {
+    try {
+      const params = availableOnly ? { available_only: true } : {};
+      const response = await recommendationService.getRecommendations(params);
+      let data = response.data;
+
+      if (data?.results) data = data.results;
+      if (!Array.isArray(data)) data = [];
+
+      setRecommendations(data);
+    } catch (err) {
+      console.warn('Error fetching recommendations:', err);
+      setRecommendations([]);
+    }
   }, [availableOnly]);
 
-  const fetchAllData = async () => {
+  const fetchPopularBooks = useCallback(async () => {
+    try {
+      const response = await recommendationService.getPopularBooks(8);
+      let data = response.data;
+
+      if (data?.results) data = data.results;
+      if (!Array.isArray(data)) data = [];
+
+      setPopularBooks(data);
+    } catch (err) {
+      console.warn('Error fetching popular books:', err);
+      setPopularBooks([]);
+    }
+  }, []);
+
+  const fetchTrendingBooks = useCallback(async () => {
+    try {
+      const response = await recommendationService.getTrendingBooks(8);
+      let data = response.data;
+
+      if (data?.results) data = data.results;
+      if (!Array.isArray(data)) data = [];
+
+      setTrendingBooks(data);
+    } catch (err) {
+      console.warn('Error fetching trending books:', err);
+      setTrendingBooks([]);
+    }
+  }, []);
+
+  const fetchAllData = useCallback(async () => {
     setLoading(true);
     setError('');
 
@@ -35,56 +77,15 @@ const Recommendations = ({ embedded = false }) => {
         fetchTrendingBooks(),
       ]);
     } catch (err) {
+      console.error('Failed to load some recommendations:', err);
       setError('Failed to load some recommendations');
     }
     setLoading(false);
-  };
+  }, [fetchRecommendations, fetchPopularBooks, fetchTrendingBooks]);
 
-  const fetchRecommendations = async () => {
-    try {
-      const params = availableOnly ? { available_only: true } : {};
-      const response = await recommendationService.getRecommendations(params);
-      let data = response.data;
-
-      if (data?.results) data = data.results;
-      if (!Array.isArray(data)) data = [];
-
-      setRecommendations(data);
-    } catch (error) {
-      console.warn('Error fetching recommendations:', error);
-      setRecommendations([]);
-    }
-  };
-
-  const fetchPopularBooks = async () => {
-    try {
-      const response = await recommendationService.getPopularBooks(8);
-      let data = response.data;
-
-      if (data?.results) data = data.results;
-      if (!Array.isArray(data)) data = [];
-
-      setPopularBooks(data);
-    } catch (error) {
-      console.warn('Error fetching popular books:', error);
-      setPopularBooks([]);
-    }
-  };
-
-  const fetchTrendingBooks = async () => {
-    try {
-      const response = await recommendationService.getTrendingBooks(8);
-      let data = response.data;
-
-      if (data?.results) data = data.results;
-      if (!Array.isArray(data)) data = [];
-
-      setTrendingBooks(data);
-    } catch (error) {
-      console.warn('Error fetching trending books:', error);
-      setTrendingBooks([]);
-    }
-  };
+  useEffect(() => {
+    fetchAllData();
+  }, [fetchAllData]);
 
   const handleGenerateRecommendations = async () => {
     setGenerating(true);

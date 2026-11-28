@@ -1,7 +1,7 @@
 from .models import Notification
 from apps.borrowing.models import BorrowRecord
 from django.utils import timezone
-from datetime import timedelta
+
 
 class NotificationService:
 
@@ -29,7 +29,9 @@ class NotificationService:
 
         notifications_created = 0
         for borrow in upcoming_due_borrowings:
-            message = f"Your borrowed book '{borrow.book.title}' is due on {borrow.due_date}. Please return it on time."
+            message = f"Your borrowed book '{
+                borrow.book.title}' is due on {
+                borrow.due_date}. Please return it on time."
             NotificationService.create_notification(
                 user=borrow.user,
                 type='borrow_due',
@@ -51,13 +53,17 @@ class NotificationService:
         notifications_created = 0
         for borrow in overdue_borrowings:
             days_overdue = (timezone.now().date() - borrow.due_date).days
-            message = f"Your borrowed book '{borrow.book.title}' is {days_overdue} days overdue. Please return it immediately."
+            message = f"Your borrowed book '{
+                borrow.book.title}' is {days_overdue} days overdue. Please return it immediately."
             NotificationService.create_notification(
                 user=borrow.user,
                 type='overdue',
                 title='Book Overdue',
                 message=message,
-                data={'borrow_id': borrow.id, 'book_id': borrow.book.id, 'days_overdue': days_overdue}
+                data={
+                    'borrow_id': borrow.id,
+                    'book_id': borrow.book.id,
+                    'days_overdue': days_overdue}
             )
             notifications_created += 1
 

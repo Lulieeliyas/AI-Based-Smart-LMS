@@ -1,8 +1,6 @@
 from django.test import TestCase
-from apps.books.models import Book, Category, Rating
+from apps.books.models import Book, Category
 from apps.users.models import User
-from apps.borrowing.models import BorrowRecord
-from apps.ai_recommendations.models import UserBookInteraction
 from apps.ai_recommendations.services.hybrid import HybridRecommender
 from apps.ai_recommendations.services.content_based import content_recommender
 from apps.ai_recommendations.services.collaborative import collaborative_recommender

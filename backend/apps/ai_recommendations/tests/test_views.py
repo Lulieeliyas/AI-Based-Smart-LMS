@@ -101,7 +101,11 @@ class RecommendationsAPITest(APITestCase):
             "activity_type": "view",
         })
         self.assertEqual(res_success.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(UserBookInteraction.objects.filter(user=self.user, book=self.book1).count(), 1)
+        self.assertEqual(
+            UserBookInteraction.objects.filter(
+                user=self.user,
+                book=self.book1).count(),
+            1)
 
     def test_user_activities_endpoint(self):
         self.client.force_authenticate(user=self.user)

@@ -43,7 +43,7 @@ const QuickActions = ({ userRole }) => {
       icon: '📊',
       color: 'danger',
       link: '/reports',
-      roles: ['librarian', 'admin']
+      roles: ['student', 'academic_staff', 'digital_officer', 'librarian', 'admin']
     },
     {
       label: 'User Management',

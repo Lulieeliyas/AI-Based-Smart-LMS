@@ -184,7 +184,8 @@ class DigitalResourceSerializer(serializers.ModelSerializer):
         )
 
         if source_type == "file":
-            # For electronic devices or hardware, allow either an attached document/manual OR a hardware image
+            # For electronic devices or hardware, allow either an attached
+            # document/manual OR a hardware image
             if resource_type == "electronic_device":
                 if not uploaded_file and not thumbnail:
                     raise serializers.ValidationError({

@@ -10,8 +10,7 @@ from apps.books.models import Book, Rating
 from apps.borrowing.models import BorrowRecord
 from apps.ai_recommendations.models import UserBookInteraction
 from .content_based import content_recommender
-from .collaborative import collaborative_recommender, popular_books
-from .external_ai import generate_grounded_explanation
+from .collaborative import collaborative_recommender
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +28,15 @@ def get_accessible_book_ids(user: Any = None) -> Set[int]:
     """
     is_staff = False
     if user and getattr(user, "is_authenticated", False):
-        if getattr(user, "is_superuser", False) or getattr(user, "role", "") in ("admin", "librarian"):
+        if getattr(user, "is_superuser", False) or getattr(
+                user, "role", "") in ("admin", "librarian"):
             is_staff = True
 
     if is_staff:
         return set(Book.objects.values_list("id", flat=True))
     else:
-        return set(Book.objects.filter(access_type=Book.AccessType.PUBLIC).values_list("id", flat=True))
+        return set(Book.objects.filter(
+            access_type=Book.AccessType.PUBLIC).values_list("id", flat=True))
 
 
 def compute_popularity_scores(accessible_ids: Optional[Set[int]] = None) -> Dict[int, float]:
@@ -155,19 +156,26 @@ class HybridRecommender:
 
         # If category filter is passed
         if category_id is not None:
-            cat_book_ids = set(Book.objects.filter(category_id=category_id).values_list("id", flat=True))
+            cat_book_ids = set(
+                Book.objects.filter(
+                    category_id=category_id).values_list(
+                    "id", flat=True))
             accessible_ids = accessible_ids.intersection(cat_book_ids)
 
         # If available_only is requested
         if available_only:
-            avail_ids = set(Book.objects.filter(available_copies__gt=0).values_list("id", flat=True))
+            avail_ids = set(
+                Book.objects.filter(
+                    available_copies__gt=0).values_list(
+                    "id", flat=True))
             accessible_ids = accessible_ids.intersection(avail_ids)
 
         if not accessible_ids:
             return []
 
         user_id = getattr(user, "id", None) if getattr(user, "is_authenticated", False) else None
-        consumed_books = get_user_consumed_books(user_id) if (exclude_consumed and user_id) else set()
+        consumed_books = get_user_consumed_books(user_id) if (
+            exclude_consumed and user_id) else set()
 
         candidate_pool: Set[int] = accessible_ids - consumed_books
         if not candidate_pool:
