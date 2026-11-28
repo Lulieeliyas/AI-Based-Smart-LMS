@@ -20,6 +20,20 @@ const bookService = {
   updateBook: (id, bookData) => {
     return apiClient.put(`/books/books/${id}/`, bookData);
   },
+
+  // Patch book (librarian/admin)
+  patchBook: (id, bookData) => {
+    return apiClient.patch(`/books/books/${id}/`, bookData);
+  },
+
+  // Upload PDF for book
+  uploadBookPdf: (id, file) => {
+    const formData = new FormData();
+    formData.append('pdf_file', file);
+    return apiClient.patch(`/books/books/${id}/`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
   
   // Delete book (librarian/admin)
   deleteBook: (id) => {

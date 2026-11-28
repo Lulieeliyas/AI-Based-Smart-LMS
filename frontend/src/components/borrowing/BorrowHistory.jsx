@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import borrowingService from '../../services/borrowingService';
 import ReturnBookModal from './ReturnBookModal';
+import BookReaderModal from '../books/BookReaderModal';
 
 const BorrowHistory = () => {
   const [borrowings, setBorrowings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
   const [error, setError] = useState('');
+  const [readingBook, setReadingBook] = useState(null);
   
   // Return modal state
   const [showReturnModal, setShowReturnModal] = useState(false);
@@ -85,15 +87,8 @@ const BorrowHistory = () => {
   const getFilteredBorrowings = () => {
     switch (filter) {
       case 'active':
-        return borrowings.filter(b =>
-          [
-            'pending',
-            'issued',
-            'overdue',
-            'return_requested',
-            'awaiting_payment',
-            'ready_to_return'
-          ].includes(b.status)
+        return borrowings.filter(b => 
+          ['borrowed', 'issued', 'renewed', 'overdue', 'return_requested', 'awaiting_payment', 'ready_to_return'].includes(b.status)
         );
       case 'returned':
         return borrowings.filter(b => b.status === 'returned');
@@ -106,14 +101,18 @@ const BorrowHistory = () => {
 
   const getStatusBadge = (status) => {
     const colors = {
-      pending: 'warning',
+      borrowed: 'primary',
       issued: 'primary',
-      overdue: 'danger',
-      return_requested: 'info',
-      awaiting_payment: 'warning',
-      ready_to_return: 'info',
       returned: 'success',
-      rejected: 'secondary'
+      overdue: 'danger',
+      renewed: 'info',
+      pending: 'warning',
+      return_requested: 'info',
+      awaiting_payment: 'danger',
+      ready_to_return: 'success',
+      cancelled: 'secondary',
+      damaged: 'warning',
+      lost: 'danger'
     };
     return colors[status] || 'secondary';
   };
@@ -308,7 +307,26 @@ const BorrowHistory = () => {
                   )}
 
                   {/* Actions */}
-                  <div className="d-flex gap-2">
+                  <div className="d-flex gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-info text-white flex-fill"
+                      onClick={() => setReadingBook(borrowing.book_details || borrowing.book || { id: getBookId(borrowing), title: getBookTitle(borrowing) })}
+                      title="Open and read book content"
+                    >
+                      <i className="bi bi-book-half me-1"></i>
+                      Read
+                    </button>
+
+                    {canRenew(borrowing) && (
+                      <button
+                        className="btn btn-sm btn-outline-info flex-fill"
+                        onClick={() => handleRenew(borrowing.id)}
+                      >
+                        <i className="bi bi-arrow-repeat me-1"></i>
+                        Renew
+                      </button>
+                    )}
                     
                     {canReturn(borrowing) && (
                       <button
@@ -325,7 +343,7 @@ const BorrowHistory = () => {
                       className="btn btn-sm btn-outline-secondary flex-fill"
                     >
                       <i className="bi bi-eye me-1"></i>
-                      View Book
+                      Details
                     </Link>
                   </div>
                 </div>
@@ -344,6 +362,15 @@ const BorrowHistory = () => {
             setSelectedBorrowing(null);
           }}
           onSuccess={handleReturnSuccess}
+        />
+      )}
+
+      {/* Real Book Reader Modal */}
+      {readingBook && (
+        <BookReaderModal
+          book={readingBook}
+          onClose={() => setReadingBook(null)}
+          onBookUpdated={fetchBorrowings}
         />
       )}
     </div>

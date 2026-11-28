@@ -5,6 +5,15 @@ const fineService = {
   getFines: () =>
     apiClient.get('/fines/'),
 
+  createFine: (data) =>
+    apiClient.post('/fines/create/', data),
+
+  waiveFine: (id, data = {}) =>
+    apiClient.post(`/fines/${id}/waive/`, data),
+
+  recordManualPayment: (id, data = {}) =>
+    apiClient.post(`/fines/${id}/record-payment/`, data),
+
   // Fine reports
   getReports: () =>
     apiClient.get('/fines/reports/'),

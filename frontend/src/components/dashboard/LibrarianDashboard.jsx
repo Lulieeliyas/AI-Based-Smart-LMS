@@ -6,6 +6,11 @@ import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
 import borrowingService from '../../services/borrowingService';
 import userService from '../../services/userService';
+import fineService from '../../services/fineService';
+import recommendationService from '../../services/recommendationService';
+import IssueBookModal from '../borrowing/IssueBookModal';
+import InspectReturnModal from '../borrowing/InspectReturnModal';
+import BookReaderModal from '../books/BookReaderModal';
 import './LibrarianDashboard.css';
 
 const unwrap = (response) => {
@@ -64,6 +69,13 @@ export default function LibrarianDashboard() {
   const [query, setQuery] = useState('');
   const [inspectionForms, setInspectionForms] = useState({});
   const [paymentReferences, setPaymentReferences] = useState({});
+  const [showIssueModal, setShowIssueModal] = useState(false);
+  const [readingBook, setReadingBook] = useState(null);
+  const [inspectingRecord, setInspectingRecord] = useState(null);
+  const [fines, setFines] = useState([]);
+  const [aiQuery, setAiQuery] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResponse, setAiResponse] = useState(null);
 
   const loadDashboard = useCallback(async (quiet = false) => {
     if (quiet) {
@@ -82,6 +94,7 @@ export default function LibrarianDashboard() {
       borrowingService.getOverdueBorrowings(),
       borrowingService.getPendingRequests(),
       borrowingService.getReturnRequests(),
+      fineService.getFines(),
     ]);
 
     const failures = [];
@@ -115,6 +128,10 @@ export default function LibrarianDashboard() {
     if (results[6].status === 'fulfilled') {
       setReturnRequests(unwrap(results[6].value));
     } else failures.push('return requests');
+
+    if (results[7]?.status === 'fulfilled') {
+      setFines(unwrap(results[7].value));
+    }
 
     if (failures.length) {
       const message = `Some dashboard data could not be loaded: ${failures.join(', ')}.`;
@@ -334,6 +351,22 @@ export default function LibrarianDashboard() {
       </section>
 
       <section className="lib-action-grid">
+        <button
+          type="button"
+          onClick={() => setShowIssueModal(true)}
+          className="lib-action text-start"
+          style={{ background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}
+        >
+          <span className="lib-action-icon" style={{ backgroundColor: '#e0e7ff', color: '#4338ca' }}>
+            <i className="bi bi-journal-arrow-up" />
+          </span>
+          <span>
+            <b>Issue book (Desk)</b>
+            <small>Direct physical checkout</small>
+          </span>
+          <i className="bi bi-plus-circle" />
+        </button>
+
         <Link to="/books/manage" className="lib-action">
           <span className="lib-action-icon">
             <i className="bi bi-journal-plus" />
@@ -674,6 +707,7 @@ export default function LibrarianDashboard() {
                     <th>Member</th>
                     <th>Issue date</th>
                     <th>Status</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -688,6 +722,16 @@ export default function LibrarianDashboard() {
                         <span className={`lib-status ${item.status}`}>
                           {item.status?.replaceAll('_', ' ')}
                         </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-info py-0 px-2"
+                          onClick={() => setReadingBook(item.book || item.book_details || { id: item.book_id, title: getBookTitle(item) })}
+                          title="Open and read real book content"
+                        >
+                          <i className="bi bi-book-half me-1"></i> Read
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -721,14 +765,32 @@ export default function LibrarianDashboard() {
           {filteredOverdue.length ? (
             <div className="lib-overdue-list">
               {filteredOverdue.map((item) => (
-                <div className="lib-overdue-item" key={item.id}>
+                <div className="lib-overdue-item d-flex justify-content-between align-items-center" key={item.id}>
                   <div className="lib-overdue-book">
                     <b>{getBookTitle(item)}</b>
                     <small>{getMemberName(item)}</small>
                   </div>
-                  <div className="lib-overdue-date">
-                    <small>Due date</small>
-                    <b>{formatDate(item.due_date)}</b>
+                  <div className="d-flex align-items-center gap-2">
+                    <div className="lib-overdue-date text-end">
+                      <small>Due date</small>
+                      <b className="text-danger">{formatDate(item.due_date)}</b>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-info py-0 px-2"
+                      onClick={() => setReadingBook(item.book || item.book_details || { id: item.book_id, title: getBookTitle(item) })}
+                      title="Read book"
+                    >
+                      <i className="bi bi-book-half"></i>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-danger py-0 px-2"
+                      onClick={() => setInspectingRecord(item)}
+                      title="Physical inspection and return"
+                    >
+                      Inspect
+                    </button>
                   </div>
                 </div>
               ))}
@@ -775,6 +837,134 @@ export default function LibrarianDashboard() {
           View inventory
         </Link>
       </section>
+
+      {/* Fines & Chapa + AI Librarian Quick Panels */}
+      <section className="row g-3 mt-3">
+        <div className="col-lg-5">
+          <div className="card border-0 shadow-sm h-100">
+            <div className="card-body d-flex flex-column justify-content-between">
+              <div>
+                <span className="lib-eyebrow">FINES &amp; CHAPA PAYMENTS</span>
+                <h5 className="mt-1 mb-2">Fine Settlement Overview</h5>
+                <p className="text-muted small mb-3">
+                  Track overdue &amp; damage fines, verify Chapa online payments, record cash receipts, and review fine reports.
+                </p>
+                <div className="d-flex gap-3 mb-3">
+                  <div>
+                    <div className="fs-4 fw-bold text-danger">
+                      {fines.filter((f) => !['paid', 'waived'].includes(String(f.status).toLowerCase())).length}
+                    </div>
+                    <small className="text-muted">Open Fines</small>
+                  </div>
+                  <div>
+                    <div className="fs-4 fw-bold text-primary">
+                      {formatMoney(
+                        fines
+                          .filter((f) => !['paid', 'waived'].includes(String(f.status).toLowerCase()))
+                          .reduce((sum, f) => sum + Number(f.outstanding_balance || 0), 0)
+                      )}
+                    </div>
+                    <small className="text-muted">Outstanding</small>
+                  </div>
+                </div>
+              </div>
+              <Link to="/fines" className="btn btn-primary w-100">
+                <i className="bi bi-cash-coin me-2" /> Open Fine &amp; Payment Management
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        <div className="col-lg-7">
+          <div className="card border-0 shadow-sm h-100">
+            <div className="card-body">
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <div>
+                  <span className="lib-eyebrow">AI LIBRARIAN ASSISTANT</span>
+                  <h5 className="mt-1 mb-0">Smart Catalog Recommendation</h5>
+                </div>
+                <Link to="/recommendations" className="btn btn-sm btn-outline-primary">
+                  Full AI Hub
+                </Link>
+              </div>
+              <form
+                className="d-flex gap-2 mt-2"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!aiQuery.trim()) return;
+                  setAiLoading(true);
+                  try {
+                    const res = await recommendationService.askAiLibrarian(aiQuery.trim(), 3);
+                    setAiResponse(res.data);
+                  } catch {
+                    toast.error('AI Librarian query failed.');
+                  } finally {
+                    setAiLoading(false);
+                  }
+                }}
+              >
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="Ask AI Librarian for patron book suggestions (e.g., machine learning, Ethiopian history)..."
+                  value={aiQuery}
+                  onChange={(e) => setAiQuery(e.target.value)}
+                />
+                <button type="submit" className="btn btn-dark" disabled={aiLoading}>
+                  {aiLoading ? 'Thinking...' : 'Ask AI'}
+                </button>
+              </form>
+              {aiResponse && (
+                <div className="mt-3 p-3 bg-light rounded small">
+                  <div className="fw-semibold mb-1">
+                    AI Suggestion <span className="badge bg-secondary ms-1">{aiResponse.powered_by}</span>
+                  </div>
+                  <p className="mb-2">{aiResponse.answer}</p>
+                  {Array.isArray(aiResponse.results) && aiResponse.results.length > 0 && (
+                    <div className="d-flex flex-wrap gap-2">
+                      {aiResponse.results.map((item) => {
+                        const b = item.book || item;
+                        return (
+                          <Link key={b.id} to={`/books/${b.id}`} className="badge bg-white text-dark border text-decoration-none p-2">
+                            {b.title} ({b.available_copies} avail)
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Direct Issue Modal */}
+      {showIssueModal && (
+        <IssueBookModal
+          onClose={() => setShowIssueModal(false)}
+          onSuccess={() => loadDashboard(true)}
+        />
+      )}
+
+      {/* Inspect Return Modal */}
+      {inspectingRecord && (
+        <InspectReturnModal
+          record={inspectingRecord}
+          onClose={() => setInspectingRecord(null)}
+          onSuccess={() => loadDashboard(true)}
+        />
+      )}
+
+      {/* Real Book Reader Modal */}
+      {readingBook && (
+        <BookReaderModal
+          book={readingBook}
+          onClose={() => setReadingBook(null)}
+          isLibrarian={true}
+          onBookUpdated={() => loadDashboard(true)}
+        />
+      )}
     </main>
   );
 }

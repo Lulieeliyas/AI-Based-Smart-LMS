@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import publicService from '../../services/publicService';
+import BookReaderModal from '../books/BookReaderModal';
 
 const PublicBookDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [book, setBook] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showReader, setShowReader] = useState(false);
 
   useEffect(() => {
     fetchBook();
@@ -89,8 +91,28 @@ const PublicBookDetail = () => {
             <h6>Description</h6>
             <p>{book.description || 'No description available'}</p>
           </div>
+
+          <div className="mt-4 d-flex gap-2">
+            <button
+              type="button"
+              className="btn btn-success"
+              onClick={() => setShowReader(true)}
+            >
+              <i className="bi bi-book-half me-1"></i> Read / Open Sample
+            </button>
+            <Link to="/login" className="btn btn-primary">
+              <i className="bi bi-box-arrow-in-right me-1"></i> Login to Borrow
+            </Link>
+          </div>
         </div>
       </div>
+
+      {showReader && (
+        <BookReaderModal
+          book={book}
+          onClose={() => setShowReader(false)}
+        />
+      )}
     </div>
   );
 };

@@ -2,10 +2,13 @@
 from .models import (
     Fine,
     FineReport,
+    FinePayment,
     FineExtensionRequest,
 )
 
 from .serializers import (
+    FineSerializer,
+    FinePaymentSerializer,
     FineReportSerializer,
     FineExtensionRequestSerializer,
 )
@@ -611,6 +614,263 @@ class FineExtensionRequestReviewView(APIView):
                     extension_request,
                     context={"request": request},
                 ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+def _sync_borrow_record_after_fine_settlement(fine):
+    """If a fine is settled (paid or waived), unlock any awaiting_payment borrow record."""
+    linked_borrow = fine.overdue_borrow_record or fine.borrow_record
+    if linked_borrow is None:
+        return
+    update_fields = []
+    if fine.overdue_borrow_record_id or fine.reason == Fine.Reason.OVERDUE:
+        linked_borrow.fine = fine.outstanding_balance
+        update_fields.append("fine")
+
+    if fine.status in (Fine.Status.PAID, Fine.Status.WAIVED) and linked_borrow.status == "awaiting_payment":
+        has_open_fines = (
+            Fine.objects
+            .filter(borrow_record_id=linked_borrow.pk)
+            .exclude(status__in=[Fine.Status.PAID, Fine.Status.WAIVED])
+            .exists()
+        )
+        if not has_open_fines:
+            linked_borrow.status = "ready_to_return"
+            update_fields.append("status")
+
+    if update_fields:
+        linked_borrow.save(update_fields=update_fields)
+
+
+class FineCreateView(APIView):
+    """
+    Librarians can directly issue a fine to a library member.
+    """
+
+    permission_classes = [IsAuthenticated, IsLibrarian]
+
+    def post(self, request):
+        from datetime import timedelta
+        from django.contrib.auth import get_user_model
+        from apps.borrowing.models import BorrowRecord
+
+        User = get_user_model()
+        user_id = request.data.get("user")
+        reason = (request.data.get("reason") or Fine.Reason.OTHER).strip().lower()
+        description = (request.data.get("description") or "").strip()
+        borrow_record_id = request.data.get("borrow_record")
+        due_date_raw = request.data.get("payment_due_date")
+
+        if reason not in Fine.Reason.values:
+            return Response(
+                {"detail": f"Invalid reason. Must be one of: {', '.join(Fine.Reason.values)}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not description:
+            return Response(
+                {"detail": "Description is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            amount = Decimal(str(request.data.get("amount", "")))
+        except Exception:
+            return Response(
+                {"detail": "A valid positive amount is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not amount.is_finite() or amount <= Decimal("0.00"):
+            return Response(
+                {"detail": "Amount must be greater than zero."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        borrow_record = None
+        if borrow_record_id:
+            borrow_record = get_object_or_404(BorrowRecord, pk=borrow_record_id)
+            target_user = borrow_record.user
+        elif user_id:
+            target_user = get_object_or_404(User, pk=user_id)
+        else:
+            return Response(
+                {"detail": "Either user or borrow_record is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payment_due_date = timezone.localdate() + timedelta(days=7)
+        if due_date_raw:
+            try:
+                from datetime import date
+                payment_due_date = date.fromisoformat(str(due_date_raw))
+            except ValueError:
+                return Response(
+                    {"detail": "payment_due_date must be YYYY-MM-DD."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        with transaction.atomic():
+            fine = Fine.objects.create(
+                user=target_user,
+                borrow_record=borrow_record,
+                reason=reason,
+                description=description,
+                amount=amount.quantize(Decimal("0.01")),
+                status=Fine.Status.UNPAID,
+                payment_due_date=payment_due_date,
+            )
+
+            NotificationService.create_notification(
+                user=target_user,
+                type="fine_issued",
+                title="New Library Fine Issued",
+                message=f"A fine of ETB {fine.amount} ({fine.get_reason_display()}) was issued: {description}",
+                data={"fine_id": fine.pk, "amount": str(fine.amount), "reason": fine.reason},
+            )
+
+        return Response(
+            FineSerializer(fine, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class FineWaiveView(APIView):
+    """
+    Librarians can waive an unpaid, partially paid, or disputed fine.
+    """
+
+    permission_classes = [IsAuthenticated, IsLibrarian]
+
+    def post(self, request, pk):
+        note = (request.data.get("note") or "Waived by librarian").strip()
+
+        with transaction.atomic():
+            fine = get_object_or_404(
+                Fine.objects.select_for_update().select_related("user", "borrow_record", "overdue_borrow_record"),
+                pk=pk,
+            )
+
+            if fine.status in (Fine.Status.PAID, Fine.Status.WAIVED):
+                return Response(
+                    {"detail": f"Cannot waive a fine with status '{fine.status}'."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            fine.status = Fine.Status.WAIVED
+            fine.description = f"{fine.description}\n[Waived by {request.user.username}: {note}]"
+            fine.save(update_fields=["status", "description", "updated_at"])
+
+            _sync_borrow_record_after_fine_settlement(fine)
+
+            NotificationService.create_notification(
+                user=fine.user,
+                type="fine_waived",
+                title="Library Fine Waived",
+                message=f"Your fine #{fine.pk} (ETB {fine.amount}) was waived. Note: {note}",
+                data={"fine_id": fine.pk, "note": note},
+            )
+
+        return Response(
+            {
+                "message": "Fine waived successfully.",
+                "fine": FineSerializer(fine, context={"request": request}).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class FineManualPaymentView(APIView):
+    """
+    Librarians can record an in-person / cash / manual payment for a fine.
+    """
+
+    permission_classes = [IsAuthenticated, IsLibrarian]
+
+    def post(self, request, pk):
+        import uuid
+
+        reference = (request.data.get("reference") or "").strip()
+        requested_amount = request.data.get("amount")
+
+        with transaction.atomic():
+            fine = get_object_or_404(
+                Fine.objects.select_for_update().select_related("user", "borrow_record", "overdue_borrow_record"),
+                pk=pk,
+            )
+
+            if fine.status in (Fine.Status.PAID, Fine.Status.WAIVED, Fine.Status.DISPUTED):
+                return Response(
+                    {"detail": "This fine is not currently payable."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            outstanding = fine.outstanding_balance
+            if outstanding <= Decimal("0.00"):
+                return Response(
+                    {"detail": "This fine has no outstanding balance."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if requested_amount is not None and str(requested_amount).strip() != "":
+                try:
+                    amount = Decimal(str(requested_amount)).quantize(Decimal("0.01"))
+                except Exception:
+                    return Response(
+                        {"detail": "Invalid payment amount."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if not amount.is_finite() or amount <= Decimal("0.00") or amount > outstanding:
+                    return Response(
+                        {"detail": f"Amount must be between 0.01 and {outstanding}."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            else:
+                amount = outstanding
+
+            tx_ref = reference or f"CASH-FINE-{fine.pk}-{uuid.uuid4().hex[:8].upper()}"
+
+            payment = FinePayment.objects.create(
+                fine=fine,
+                user=fine.user,
+                amount=amount,
+                currency="ETB",
+                provider=FinePayment.Provider.CHAPA,
+                tx_ref=tx_ref,
+                provider_reference=tx_ref,
+                status=FinePayment.Status.SUCCESSFUL,
+                verified_at=timezone.now(),
+                provider_response={
+                    "method": "in_person_cash",
+                    "recorded_by": request.user.username,
+                },
+            )
+
+            fine.paid_amount += amount
+            if fine.paid_amount >= fine.amount:
+                fine.paid_amount = fine.amount
+                fine.status = Fine.Status.PAID
+            else:
+                fine.status = Fine.Status.PARTIALLY_PAID
+
+            fine.save(update_fields=["paid_amount", "status", "updated_at"])
+            _sync_borrow_record_after_fine_settlement(fine)
+
+            NotificationService.create_notification(
+                user=fine.user,
+                type="payment_confirmation",
+                title="In-Person Fine Payment Recorded",
+                message=f"A payment of ETB {amount} for Fine #{fine.pk} (Ref: {tx_ref}) was recorded by {request.user.username}.",
+                data={"fine_id": fine.pk, "payment_id": payment.pk, "tx_ref": tx_ref, "amount": str(amount)},
+            )
+
+        return Response(
+            {
+                "message": "Manual payment recorded successfully.",
+                "fine": FineSerializer(fine, context={"request": request}).data,
+                "payment": FinePaymentSerializer(payment, context={"request": request}).data,
             },
             status=status.HTTP_200_OK,
         )
