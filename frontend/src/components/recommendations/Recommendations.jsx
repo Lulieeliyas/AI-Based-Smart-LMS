@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
@@ -13,15 +13,27 @@ const Recommendations = ({ embedded = false }) => {
   const [generating, setGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState('personalized');
   const [availableOnly, setAvailableOnly] = useState(false);
-  const [error, setError] = useState('');
+    const [error, setError] = useState('');
 
   // AI Librarian State
   const [aiQuery, setAiQuery] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState(null);
 
-  useEffect(() => {
-    fetchAllData();
+  const fetchRecommendations = useCallback(async () => {
+    try {
+      const params = availableOnly ? { available_only: true } : {};
+      const response = await recommendationService.getRecommendations(params);
+      let data = response.data;
+
+      if (data?.results) data = data.results;
+      if (!Array.isArray(data)) data = [];
+
+      setRecommendations(data);
+    } catch (err) {
+      console.warn('Error fetching recommendations:', err);
+      setRecommendations([]);
+    }
   }, [availableOnly]);
 
   const fetchPopularBooks = useCallback(async () => {
