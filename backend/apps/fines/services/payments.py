@@ -568,19 +568,32 @@ def verify_fine_payment(*, tx_ref, user=None):
             ]
         )
 
-        # Keep the legacy BorrowRecord.fine field synchronized.
-        if locked_fine.overdue_borrow_record_id:
-            borrow_record = locked_fine.overdue_borrow_record
-            borrow_record.fine = locked_fine.outstanding_balance
-            borrow_record.save(update_fields=["fine"])
+        # Keep the legacy BorrowRecord.fine field synchronized and unlock return finalization.
+        linked_borrow = locked_fine.overdue_borrow_record or locked_fine.borrow_record
+        if linked_borrow is not None:
+            update_fields = []
+            if locked_fine.overdue_borrow_record_id or locked_fine.reason == Fine.Reason.OVERDUE:
+                linked_borrow.fine = locked_fine.outstanding_balance
+                update_fields.append("fine")
 
-        elif locked_fine.borrow_record_id:
-            borrow_record = locked_fine.borrow_record
-            if locked_fine.reason == Fine.Reason.OVERDUE:
-                borrow_record.fine = locked_fine.outstanding_balance
-                borrow_record.save(update_fields=["fine"])
+            if (
+                locked_fine.status == Fine.Status.PAID
+                and linked_borrow.status == "awaiting_payment"
+            ):
+                has_open_fines = (
+                    Fine.objects
+                    .filter(borrow_record_id=linked_borrow.pk)
+                    .exclude(status__in=[Fine.Status.PAID, Fine.Status.WAIVED])
+                    .exists()
+                )
+                if not has_open_fines:
+                    linked_borrow.status = "ready_to_return"
+                    update_fields.append("status")
 
-                # Send notifications only after the database transaction commits.
+            if update_fields:
+                linked_borrow.save(update_fields=update_fields)
+
+        # Send notifications only after the database transaction commits.
         transaction.on_commit(
             lambda payment_id=locked_payment.pk:
                 _send_payment_notifications(payment_id)
