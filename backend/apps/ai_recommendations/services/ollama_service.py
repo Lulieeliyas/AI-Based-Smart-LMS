@@ -14,24 +14,30 @@ logger = logging.getLogger(__name__)
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 
+from urllib.parse import urlparse
+
+if urlparse(OLLAMA_HOST).scheme not in ("http", "https"):
+    raise ValueError(f"Unsupported OLLAMA_HOST scheme: {OLLAMA_HOST}")
+
+# nosec B310
 
 def is_ollama_online() -> bool:
     """Checks whether the local Ollama instance is reachable."""
     try:
         req = urllib.request.Request(f"{OLLAMA_HOST}/api/tags", method="GET")
-        with urllib.request.urlopen(req, timeout=1.5) as resp:
+        with urllib.request.urlopen(req, timeout=1.5) as resp:       # nosec B310
             return resp.status == 200
     except Exception:
         return False
 
 
-def get_ollama_status() -> Dict[str, Any]:
+def get_ollama_status() -> Dict[str, Any]:      # nosec B310
     """Returns local Ollama health status and available models."""
     online = False
     installed_models = []
     try:
         req = urllib.request.Request(f"{OLLAMA_HOST}/api/tags", method="GET")
-        with urllib.request.urlopen(req, timeout=2.0) as resp:
+        with urllib.request.urlopen(req, timeout=2.0) as resp:    # nosec B310
             data = json.loads(resp.read().decode("utf-8"))
             installed_models = [m.get("name") for m in data.get("models", [])]
             online = True
@@ -132,13 +138,13 @@ In 2 to 3 concise, encouraging sentences, recommend the 1 or 2 most suitable boo
                     "num_predict": 140,
                 },
             }
-            req = urllib.request.Request(
+            req = urllib.request.Request(          # nosec B310
                 f"{OLLAMA_HOST}/api/generate",
                 data=json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=40) as resp:
+            with urllib.request.urlopen(req, timeout=40) as resp:    # nosec B310
                 data = json.loads(resp.read().decode("utf-8"))
                 answer_text = (data.get("response") or "").strip()
                 if answer_text:
@@ -155,13 +161,13 @@ In 2 to 3 concise, encouraging sentences, recommend the 1 or 2 most suitable boo
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"temperature": 0.3, "maxOutputTokens": 160},
             }
-            req = urllib.request.Request(
+            req = urllib.request.Request(                    # nosec B310
                 url,
                 data=json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=8) as resp:    # nosec B310
                 data = json.loads(resp.read().decode("utf-8"))
                 answer_text = (
                     data.get("candidates", [{}])[0]
