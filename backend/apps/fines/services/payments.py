@@ -24,6 +24,7 @@ CHAPA_VERIFY_URL = (
 
 REQUEST_TIMEOUT = 30
 
+
 def _send_payment_notifications(payment_id):
     """
     Send payment notifications after the payment transaction commits.
@@ -41,6 +42,8 @@ def _send_payment_notifications(payment_id):
     NotificationService.notify_librarians_fine_payment_received(
         payment
     )
+
+
 CURRENCY = "ETB"
 
 

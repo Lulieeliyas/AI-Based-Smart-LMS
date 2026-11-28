@@ -1,0 +1,142 @@
+
+/* =========================================
+   STUDENT DASHBOARD GREEN WELCOME PANEL
+========================================= */
+
+.student-welcome {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    min-height: 168px;
+    padding: 30px 32px;
+    margin-bottom: 24px;
+    color: #ffffff;
+    background: linear-gradient(
+        115deg,
+        #103f37 0%,
+        #145f50 55%,
+        #176e5c 100%
+    );
+    border-radius: 18px;
+    box-shadow: 0 8px 24px rgba(16, 63, 55, 0.12);
+}
+
+.student-welcome .admin-welcome-content {
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+}
+
+.student-welcome .admin-welcome-eyebrow {
+    display: inline-block;
+    margin-bottom: 10px;
+    color: #b9e4d8;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+
+.student-welcome h2 {
+    margin: 0 0 9px;
+    color: #ffffff;
+    font-size: clamp(1.45rem, 3vw, 2rem);
+    font-weight: 700;
+}
+
+.student-welcome .admin-welcome-inline-icon {
+    margin-left: 5px;
+    color: #ffffff;
+    font-size: 1.8rem;
+}
+
+.student-welcome p {
+    max-width: 620px;
+    margin: 0;
+    color: #dcefe9;
+    font-size: 0.94rem;
+    line-height: 1.6;
+}
+
+.student-welcome .admin-welcome-refresh {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 12px 17px;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 11px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+.student-welcome .admin-welcome-refresh:hover:not(:disabled) {
+    color: #145f50;
+    background: #ffffff;
+    border-color: #ffffff;
+}
+
+.student-welcome .admin-welcome-refresh:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+}
+
+@media (max-width: 576px) {
+    .student-welcome {
+        min-height: 165px;
+        flex-wrap: wrap;
+        gap: 17px;
+        padding: 23px 20px;
+    }
+
+    .student-welcome .admin-welcome-refresh {
+        padding: 9px 13px;
+        font-size: 0.8rem;
+    }
+
+    .student-welcome .admin-welcome-inline-icon {
+        font-size: 1.4rem;
+    }
+}
+.student-dashboard-back {
+    display: flex !important;
+    width: 100%;
+    margin: 0 0 18px;
+    position: relative;
+    z-index: 10;
+}
+
+.student-back-button {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-width: 95px;
+    padding: 10px 18px;
+    color: #145f50 !important;
+    background: #ffffff !important;
+    border: 1px solid #145f50 !important;
+    border-radius: 9px;
+    font-weight: 600;
+    cursor: pointer;
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+
+.student-back-button:hover {
+    color: #ffffff !important;
+    background: #145f50 !important;
+}
+
+.student-back-button i {
+    font-size: 18px;
+}

@@ -1,9 +1,9 @@
-from rest_framework import generics, status
+from rest_framework import generics
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from .models import Notification
-from .serializers import NotificationSerializer, NotificationMarkReadSerializer
-from .services import NotificationService
+from .serializers import NotificationSerializer
+
 
 class NotificationListView(generics.ListAPIView):
     serializer_class = NotificationSerializer
@@ -11,6 +11,7 @@ class NotificationListView(generics.ListAPIView):
 
     def get_queryset(self):
         return Notification.objects.filter(user=self.request.user).order_by('-created_at')
+
 
 class NotificationDetailView(generics.RetrieveUpdateAPIView):
     serializer_class = NotificationSerializer
@@ -26,12 +27,14 @@ class NotificationDetailView(generics.RetrieveUpdateAPIView):
         notification.save()
         return Response({'message': 'Notification marked as read'})
 
+
 class MarkAllReadView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
         Notification.objects.filter(user=request.user, is_read=False).update(is_read=True)
         return Response({'message': 'All notifications marked as read'})
+
 
 class UnreadCountView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]

@@ -1,11 +1,9 @@
-
 from django.db import migrations
 
 
 def fix_legacy_columns(apps, schema_editor):
     connection = schema_editor.connection
     vendor = connection.vendor
-
     table = "borrowing_borrowrecord"
 
     with connection.cursor() as cursor:
@@ -17,37 +15,37 @@ def fix_legacy_columns(apps, schema_editor):
         }
 
     if vendor == "mysql":
-        statements = [
-            "ALTER TABLE borrowing_borrowrecord MODIFY damage_description LONGTEXT NULL",
-            "ALTER TABLE borrowing_borrowrecord MODIFY overdue_fine DECIMAL(10,2) NULL",
-            "ALTER TABLE borrowing_borrowrecord MODIFY return_status VARCHAR(24) NULL",
-        ]
+        statements = {
+            "damage_description":
+                "ALTER TABLE borrowing_borrowrecord MODIFY damage_description LONGTEXT NULL",
+            "overdue_fine":
+                "ALTER TABLE borrowing_borrowrecord MODIFY overdue_fine DECIMAL(10,2) NULL",
+            "return_status":
+                "ALTER TABLE borrowing_borrowrecord MODIFY return_status VARCHAR(24) NULL",
+        }
     elif vendor == "postgresql":
-        statements = [
-            "ALTER TABLE borrowing_borrowrecord ALTER COLUMN damage_description TYPE TEXT",
-            "ALTER TABLE borrowing_borrowrecord ALTER COLUMN damage_description DROP NOT NULL",
-            "ALTER TABLE borrowing_borrowrecord ALTER COLUMN overdue_fine TYPE NUMERIC(10,2)",
-            "ALTER TABLE borrowing_borrowrecord ALTER COLUMN overdue_fine DROP NOT NULL",
-            "ALTER TABLE borrowing_borrowrecord ALTER COLUMN return_status TYPE VARCHAR(24)",
-            "ALTER TABLE borrowing_borrowrecord ALTER COLUMN return_status DROP NOT NULL",
-        ]
+        statements = {
+            "damage_description":
+                "ALTER TABLE borrowing_borrowrecord ALTER COLUMN damage_description TYPE TEXT",
+            "overdue_fine":
+                "ALTER TABLE borrowing_borrowrecord ALTER COLUMN overdue_fine TYPE NUMERIC(10,2)",
+            "return_status":
+                "ALTER TABLE borrowing_borrowrecord ALTER COLUMN return_status TYPE VARCHAR(24)",
+        }
     else:
         return
 
-    required_columns = {
-        "damage_description",
-        "overdue_fine",
-        "return_status",
-    }
+    # This is a legacy compatibility migration. Only alter columns
+    # that actually exist in this database.
+    for column_name, statement in statements.items():
+        if column_name in columns:
+            schema_editor.execute(statement)
 
-    missing = required_columns - columns
-    if missing:
-        raise RuntimeError(
-            f"Cannot update borrowing_borrowrecord. Missing columns: {missing}"
-        )
-
-    for statement in statements:
-        schema_editor.execute(statement)
+            if vendor == "postgresql":
+                schema_editor.execute(
+                    f"ALTER TABLE borrowing_borrowrecord "
+                    f"ALTER COLUMN {column_name} DROP NOT NULL"
+                )
 
 
 class Migration(migrations.Migration):

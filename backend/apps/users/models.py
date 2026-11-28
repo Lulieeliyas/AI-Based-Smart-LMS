@@ -1,18 +1,8 @@
 
-import os
-from django.urls import reverse
-from django.core.files.base import ContentFile
-from django.http import FileResponse
-from django.shortcuts import get_object_or_404
-from django.utils.text import get_valid_filename
-from rest_framework.response import Response
-from rest_framework import status
 from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.utils import timezone
 import uuid
-from django.core.validators import validate_email
-from django.core.exceptions import ValidationError
 from django.conf import settings
 
 
@@ -96,7 +86,6 @@ class User(AbstractUser):
         full_name = f"{self.first_name} {self.last_name}".strip()
         return full_name or self.username
 
-
     def get_active_borrowings_count(self):
         """Count books currently issued or still being returned."""
         from apps.borrowing.models import BorrowRecord
@@ -134,7 +123,6 @@ class User(AbstractUser):
             < self.max_books_allowed
         )
 
-
     def is_approved_member(self):
         return (
             self.is_active
@@ -154,6 +142,7 @@ class User(AbstractUser):
             self.is_email_verified = True
             self.is_active = True
         super().save(*args, **kwargs)
+
 
 class EmailVerification(models.Model):
     user = models.OneToOneField(
@@ -184,11 +173,10 @@ class EmailVerification(models.Model):
                 timezone.now()
                 + timezone.timedelta(
                     minutes=settings.OTP_EXPIRY_MINUTES
-                    )
-                    )
+                )
+            )
 
         super().save(*args, **kwargs)
-
 
     def is_valid(self):
         return self.expires_at >= timezone.now()
@@ -235,6 +223,7 @@ class PasswordResetToken(models.Model):
 
     def __str__(self):
         return f"Password reset for {self.user.username}"
+
 
 class UserActivityLog(models.Model):
     ACTION_CHOICES = (
@@ -292,6 +281,7 @@ class UserActivityLog(models.Model):
             f"at {self.created_at}"
         )
 
+
 class AuthorizedUser(models.Model):
     """
     People approved by an administrator to register for the library.
@@ -299,11 +289,11 @@ class AuthorizedUser(models.Model):
     """
 
     ALLOWED_ROLES = (
-    ("student", "Student"),
-    ("academic_staff", "Academic Staff"),
-    ("digital_officer", "Digital Library Officer"),
-    ("librarian", "Librarian"),
-)
+        ("student", "Student"),
+        ("academic_staff", "Academic Staff"),
+        ("digital_officer", "Digital Library Officer"),
+        ("librarian", "Librarian"),
+    )
 
     student_id = models.CharField(max_length=50, unique=True)
     first_name = models.CharField(max_length=150)
@@ -325,6 +315,7 @@ class AuthorizedUser(models.Model):
 
     def __str__(self):
         return f"{self.student_id} - {self.first_name} {self.last_name}"
+
 
 class AuthorizedUserCSVUpload(models.Model):
     """Retain uploaded authorized-user CSV files and import reports."""
@@ -348,4 +339,3 @@ class AuthorizedUserCSVUpload(models.Model):
 
     def __str__(self):
         return self.original_filename
-

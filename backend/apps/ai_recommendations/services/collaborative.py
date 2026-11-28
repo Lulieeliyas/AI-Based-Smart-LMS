@@ -4,7 +4,7 @@ from typing import List, Dict, Any, Optional, Set, Tuple
 import numpy as np
 import pandas as pd
 from sklearn.metrics.pairwise import cosine_similarity
-from django.db.models import Count, Avg, Q
+from django.db.models import Count, Avg
 
 from apps.books.models import Book, Rating
 from apps.borrowing.models import BorrowRecord
@@ -57,7 +57,8 @@ def build_interaction_matrix() -> Tuple[pd.DataFrame, Dict[str, Any]]:
         entry["counts"]["borrow"] = entry["counts"].get("borrow", 0) + 1
 
     # 3. Collect UserBookInteraction events
-    for ubi in UserBookInteraction.objects.values("user_id", "book_id", "interaction_type", "rating"):
+    for ubi in UserBookInteraction.objects.values(
+            "user_id", "book_id", "interaction_type", "rating"):
         u_id = str(ubi["user_id"])
         b_id = int(ubi["book_id"])
         itype = ubi["interaction_type"]
@@ -94,7 +95,9 @@ def build_interaction_matrix() -> Tuple[pd.DataFrame, Dict[str, Any]]:
         if explicit is not None:
             # If explicit rating exists, weight it heavily, slight boost if also borrowed/favorited
             if implicit_score > 0:
-                final = min(MAX_PREFERENCE_SCORE, max(explicit, 0.7 * explicit + 0.3 * implicit_score))
+                final = min(
+                    MAX_PREFERENCE_SCORE, max(
+                        explicit, 0.7 * explicit + 0.3 * implicit_score))
             else:
                 final = explicit
         else:
@@ -257,14 +260,12 @@ class CollaborativeRecommender:
         scores: Dict[int, float] = {}
 
         # 1. User-Based CF scoring
-        has_user_cf = False
         if self.user_similarity is not None and u_str in self.user_similarity.index:
             user_sims = self.user_similarity.loc[u_str].drop(index=u_str)
             # Filter positive similarity neighbors
             positive_neighbors = user_sims[user_sims > 0.05].sort_values(ascending=False).head(15)
 
             if len(positive_neighbors) > 0:
-                has_user_cf = True
                 neighbor_ratings = self.matrix.loc[positive_neighbors.index]
                 neighbor_weights = positive_neighbors.values
 
@@ -276,7 +277,8 @@ class CollaborativeRecommender:
                             # Weighted average rating from similar users
                             weights_sum = np.sum(neighbor_weights[active_mask])
                             if weights_sum > 0:
-                                pred = np.sum(b_ratings[active_mask] * neighbor_weights[active_mask]) / weights_sum
+                                pred = np.sum(
+                                    b_ratings[active_mask] * neighbor_weights[active_mask]) / weights_sum
                                 scores[book_id] = float(pred)
 
         # 2. Item-Based CF scoring fallback / enhancement
@@ -284,7 +286,8 @@ class CollaborativeRecommender:
             for book_id in candidate_books:
                 if book_id in self.item_similarity.columns:
                     # Item similarities to books user rated
-                    interacted_in_matrix = [b for b in consumed_books if b in self.item_similarity.index]
+                    interacted_in_matrix = [
+                        b for b in consumed_books if b in self.item_similarity.index]
                     if interacted_in_matrix:
                         sims = self.item_similarity.loc[interacted_in_matrix, book_id]
                         pos_mask = sims > 0.05

@@ -24,7 +24,6 @@ const borrowingService = {
   }),
   verifyFinePayment: (borrowingId, transactionReference = '') => apiClient.post(`${BASE_URL}/${borrowingId}/verify-payment/`, { transaction_reference: transactionReference }),
   finalizeReturn: (borrowingId) => apiClient.post(`${BASE_URL}/${borrowingId}/finalize-return/`),
-  renewBorrowing: (borrowingId) => apiClient.put(`/borrowing/borrow/${borrowingId}/renew/`),
   reportDamage: (borrowingId, data) => apiClient.post(`/borrowing/borrow/${borrowingId}/report-damage/`, data),
   createPayment: (borrowingId) => apiClient.post(`/borrowing/borrow/${borrowingId}/create-payment/`),
   verifyPayment: (borrowingId, txRef) => apiClient.get(`/borrowing/borrow/${borrowingId}/verify-payment/`, { params: { tx_ref: txRef } }),

@@ -1,15 +1,12 @@
-from rest_framework import generics, status, views, permissions,viewsets
+from rest_framework import generics, status, views, permissions, viewsets
 from rest_framework.response import Response
-from rest_framework.decorators import action,api_view, permission_classes
-from django.conf import settings
-from .permissions import IsAdminUser, IsLibrarianUser, IsAuthenticatedReadOnly
+from rest_framework.decorators import action
+from .permissions import IsAdminUser, IsLibrarianUser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework_simplejwt.tokens import RefreshToken
-from django.contrib.auth import authenticate
 from django.core.files.base import ContentFile
 from django.db.models import Count, Q, Exists, OuterRef
 from django.utils import timezone
-from datetime import timedelta
 from django.db.models import Count, Sum
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -36,6 +33,7 @@ import io
 import logging
 
 logger = logging.getLogger(__name__)
+
 
 class AuthorizedUserLookupView(generics.GenericAPIView):
     """
@@ -110,6 +108,7 @@ class AuthorizedUserLookupView(generics.GenericAPIView):
             },
             status=status.HTTP_200_OK,
         )
+
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
@@ -381,7 +380,8 @@ class AuthorizedUserCSVUploadView(generics.GenericAPIView):
 
 class LoginView(generics.GenericAPIView):
     serializer_class = LoginSerializer
-    permission_classes = [AllowAny]  
+    permission_classes = [AllowAny]
+
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={'request': request})
         if not serializer.is_valid():
@@ -412,11 +412,11 @@ class LoginView(generics.GenericAPIView):
             'access': str(refresh.access_token),
         })
 
+
 class ProfileView(generics.RetrieveUpdateAPIView):
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-
 
     def get_object(self):
         return self.request.user
@@ -424,6 +424,7 @@ class ProfileView(generics.RetrieveUpdateAPIView):
     def update(self, request, *args, **kwargs):
         kwargs['partial'] = True
         return super().update(request, *args, **kwargs)
+
 
 class ChangePasswordView(generics.GenericAPIView):
     serializer_class = ChangePasswordSerializer
@@ -564,6 +565,7 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
             status=status.HTTP_200_OK
         )
 
+
 class PasswordResetRequestView(generics.GenericAPIView):
     serializer_class = PasswordResetRequestSerializer
     permission_classes = [AllowAny]
@@ -605,7 +607,6 @@ class PasswordResetRequestView(generics.GenericAPIView):
                 {'error': 'Failed to send OTP. Please try again later.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-
 
 
 class VerifyOTPView(generics.GenericAPIView):
@@ -654,6 +655,7 @@ class VerifyOTPView(generics.GenericAPIView):
             'valid': True,
             'message': 'OTP verified successfully'
         })
+
 
 class PasswordResetConfirmView(generics.GenericAPIView):
     serializer_class = PasswordResetConfirmSerializer
@@ -763,7 +765,7 @@ class EmailVerificationView(generics.GenericAPIView):
         user.save()
         verification.delete()
 
-                # Notify administrators only after successful account verification.
+        # Notify administrators only after successful account verification.
         try:
             from apps.notifications.services import NotificationService
             NotificationService.notify_admins_new_registration(user)
@@ -778,6 +780,8 @@ class EmailVerificationView(generics.GenericAPIView):
             'message': 'Account verified successfully! You can now login.',
             'email': user.email,
         })
+
+
 class ResendVerificationView(generics.GenericAPIView):
     serializer_class = EmailVerificationSerializer
     permission_classes = [AllowAny]
@@ -807,17 +811,17 @@ class ResendVerificationView(generics.GenericAPIView):
             verification = create_email_verification(user)
             if not verification:
                 return Response(
-            {
-                'error': (
-                    'Could not deliver the OTP. '
-                    'Please check your contact details and try again.'
+                    {
+                        'error': (
+                            'Could not deliver the OTP. '
+                            'Please check your contact details and try again.'
+                        )
+                    },
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
-            },
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        )
             return Response({
-        'message': 'OTP sent successfully.',
-    })
+                'message': 'OTP sent successfully.',
+            })
         except Exception as e:
 
             logger.error(f"Resend OTP failed: {str(e)}")
@@ -825,6 +829,7 @@ class ResendVerificationView(generics.GenericAPIView):
                 {'error': 'Failed to send OTP. Please try again.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
 
 class UserActivityView(generics.ListAPIView):
     serializer_class = UserActivityLogSerializer
@@ -836,7 +841,7 @@ class UserActivityView(generics.ListAPIView):
 
 
 class UserStatisticsView(views.APIView):
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, IsLibrarianUser]
 
     def get(self, request):
         total_users = User.objects.count()
@@ -910,6 +915,7 @@ class GuestUpgradeView(views.APIView):
             'message': f'Account upgraded to {user.get_role_display()}',
             'user': UserSerializer(user).data
         })
+
 
 class PublicStatsView(views.APIView):
     """
@@ -988,7 +994,6 @@ class PublicStatsView(views.APIView):
         })
 
 
-
 class PublicBooksView(generics.ListAPIView):
     """
     Public book list — no login required.
@@ -1000,8 +1005,6 @@ class PublicBooksView(generics.ListAPIView):
 
     def get_queryset(self):
         from apps.books.models import Book
-        from django_filters.rest_framework import DjangoFilterBackend
-        from rest_framework import filters
 
         queryset = Book.objects.all().order_by('-created_at')
 
@@ -1193,18 +1196,28 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer = UserActivityLogSerializer(activities, many=True)
         return Response(serializer.data)
 
-    @action(detail=False, methods=['get'])
+    @action(
+        detail=False,
+        methods=['get'],
+        permission_classes=[IsAuthenticated]
+    )
     def statistics(self, request):
         """GET /api/users/users/statistics/"""
-        if request.user.role != 'admin':
-            return Response({'error': 'Admin only'}, status=403)
 
-        from django.utils import timezone
-        from datetime import timedelta
+        # Allow only authenticated administrators and librarians.
+        if request.user.role not in ['admin', 'librarian']:
+            return Response(
+                {'detail': 'You do not have permission to view user statistics.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         now = timezone.now()
-        start_of_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        start_of_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        start_of_month = now.replace(
+            day=1, hour=0, minute=0, second=0, microsecond=0
+        )
+        start_of_today = now.replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
 
         roles_distribution = {
             role: User.objects.filter(role=role).count()
@@ -1214,11 +1227,18 @@ class UserViewSet(viewsets.ModelViewSet):
         return Response({
             'total_users': User.objects.count(),
             'active_users': User.objects.filter(is_active=True).count(),
-            'verified_users': User.objects.filter(is_email_verified=True).count(),
+            'verified_users': User.objects.filter(
+                is_email_verified=True
+            ).count(),
             'roles_distribution': roles_distribution,
-            'new_users_this_month': User.objects.filter(created_at__gte=start_of_month).count(),
-            'new_users_today': User.objects.filter(created_at__gte=start_of_today).count(),
+            'new_users_this_month': User.objects.filter(
+                created_at__gte=start_of_month
+            ).count(),
+            'new_users_today': User.objects.filter(
+                created_at__gte=start_of_today
+            ).count(),
         })
+
 
 class AuthorizedUserListCreateView(generics.GenericAPIView):
     """
@@ -1231,28 +1251,28 @@ class AuthorizedUserListCreateView(generics.GenericAPIView):
         registered_accounts = User.objects.filter(
             Q(student_id__iexact=OuterRef("student_id"))
             | Q(email__iexact=OuterRef("email"))
-            )
+        )
         records = (
             AuthorizedUser.objects
             .annotate(
                 has_registered_account=Exists(registered_accounts)
-                )
-                .filter(has_registered_account=False)
-                .order_by("student_id")
-                .values(
-                    "id",
-                    "student_id",
-                    "first_name",
-                    "last_name",
-                    "email",
-                    "phone",
-                    "department",
-                    "role",
-                    "is_authorized",
-                    "imported_at",
-                    "updated_at",
-                    )
-                    )
+            )
+            .filter(has_registered_account=False)
+            .order_by("student_id")
+            .values(
+                "id",
+                "student_id",
+                "first_name",
+                "last_name",
+                "email",
+                "phone",
+                "department",
+                "role",
+                "is_authorized",
+                "imported_at",
+                "updated_at",
+            )
+        )
         return Response(list(records), status=status.HTTP_200_OK)
 
     def post(self, request, *args, **kwargs):
@@ -1357,7 +1377,6 @@ class AuthorizedUserListCreateView(generics.GenericAPIView):
             },
             status=status.HTTP_201_CREATED,
         )
-
 
 
 class AuthorizedUserDetailView(generics.GenericAPIView):
@@ -1502,8 +1521,6 @@ class AuthorizedUserDetailView(generics.GenericAPIView):
 
         record.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
 
 
 class AuthorizedUserCSVUploadHistoryView(generics.ListAPIView):

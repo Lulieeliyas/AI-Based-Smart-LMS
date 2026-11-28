@@ -8,7 +8,7 @@ from apps.fines.models import (
     FineReport,
     FinePayment,
     FineExtensionRequest,
-    )
+)
 
 from apps.fines.services.payments import (
     ChapaPaymentError,
@@ -115,7 +115,6 @@ class FineReportAPITests(APITestCase):
             format="json",
         )
 
-
     def review_report(self, report, decision, explanation, amount=None):
         self.client.force_authenticate(user=self.librarian)
 
@@ -135,7 +134,6 @@ class FineReportAPITests(APITestCase):
             payload,
             format="json",
         )
-
 
     # ---------------------------------------------------------
     # 1. REPORT SUBMISSION PERMISSIONS
@@ -523,11 +521,12 @@ class FineReportAPITests(APITestCase):
         self.assertEqual(
             str(response.data[0]["subject_user"]),
             str(self.student.pk),
-            )
+        )
 
 # ---------------------------------------------------------
 # FINE PAYMENT SERVICE TESTS
 # ---------------------------------------------------------
+
 
 class FinePaymentServiceTests(TransactionTestCase):
 
@@ -819,6 +818,7 @@ class FinePaymentServiceTests(TransactionTestCase):
             self.fine.paid_amount,
             Decimal("0.00"),
         )
+
 
 class FineExtensionRequestAPITests(APITestCase):
     def setUp(self):
