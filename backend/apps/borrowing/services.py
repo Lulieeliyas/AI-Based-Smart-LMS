@@ -477,16 +477,13 @@ def finalize_return(record_id, librarian):
         raise ValueError(
             "Complete inspection and any required payment before finalizing the return."
         )
-
     linked_fines = _record_fines(record)
-
-        unsettled = Fine.objects.filter(
-            borrow_record=record,
+    unsettled = Fine.objects.filter(
+        borrow_record=record,
         ).exclude(
             status__in=[Fine.Status.PAID, Fine.Status.WAIVED]
         ).exists()
-
-        if unsettled:
+    if unsettled:
             raise ValueError(
                 "The fine must be paid and verified before finalizing the return."
             )
