@@ -4,10 +4,6 @@ from datetime import timedelta, datetime
 from apps.books.models import Book, Category, Rating
 from apps.borrowing.models import BorrowRecord
 from apps.users.models import User
-from apps.reports.models import Report
-import json
-import csv
-import io
 import logging
 
 logger = logging.getLogger(__name__)
@@ -31,10 +27,11 @@ except ImportError:
     HAS_REPORTLAB = False
     logger.warning("reportlab not installed. PDF export disabled.")
 
+
 class ReportService:
-    
+
     # ==================== Core Report Generation ====================
-    
+
     @staticmethod
     def generate_report(report_type, start_date=None, end_date=None, parameters=None):
         """Generate report data based on type"""
@@ -42,13 +39,13 @@ class ReportService:
             start_date = timezone.now().date() - timedelta(days=30)
         if not end_date:
             end_date = timezone.now().date()
-        
+
         # Convert string dates to date objects if needed
         if isinstance(start_date, str):
             start_date = datetime.strptime(start_date, '%Y-%m-%d').date()
         if isinstance(end_date, str):
             end_date = datetime.strptime(end_date, '%Y-%m-%d').date()
-        
+
         report_functions = {
             'borrowing': ReportService._generate_borrowing_report,
             'user': ReportService._generate_user_report,
@@ -64,14 +61,14 @@ class ReportService:
             'monthly': ReportService._generate_monthly_report,
             'yearly': ReportService._generate_yearly_report,
         }
-        
+
         func = report_functions.get(report_type)
         if func:
             return func(start_date, end_date, parameters)
         return None
-    
+
     # ==================== Report Generation Functions ====================
-    
+
     @staticmethod
     def _generate_borrowing_report(start_date, end_date, parameters=None):
         """Generate borrowing report"""
@@ -79,7 +76,7 @@ class ReportService:
             borrow_date__date__gte=start_date,
             borrow_date__date__lte=end_date
         )
-        
+
         data = {
             'total_borrowings': borrowings.count(),
             'active_borrowings': borrowings.filter(status__in=['borrowed', 'renewed']).count(),
@@ -102,33 +99,33 @@ class ReportService:
                 for b in borrowings.order_by('-borrow_date')[:50]
             ]
         }
-        
+
         # Group by status
         for status, _ in BorrowRecord.STATUS_CHOICES:
             count = borrowings.filter(status=status).count()
             if count > 0:
                 data['borrowings_by_status'][status] = count
-        
+
         # Group by role
         for role, _ in BorrowRecord.ROLE_CHOICES:
             count = borrowings.filter(borrower_role=role).count()
             if count > 0:
                 data['borrowings_by_role'][role] = count
-        
+
         # Group by day
         for i in range((end_date - start_date).days + 1):
             day = start_date + timedelta(days=i)
             count = borrowings.filter(borrow_date__date=day).count()
             if count > 0:
                 data['borrowings_by_day'][day.strftime('%Y-%m-%d')] = count
-        
+
         return data
-    
+
     @staticmethod
     def _generate_user_report(start_date, end_date, parameters=None):
         """Generate user report"""
         users = User.objects.all()
-        
+
         data = {
             'total_users': users.count(),
             'active_users': users.filter(is_active=True).count(),
@@ -149,26 +146,26 @@ class ReportService:
                 for u in users.order_by('-created_at')[:50]
             ]
         }
-        
+
         # Group by role
         for role, _ in User.ROLE_CHOICES:
             count = users.filter(role=role).count()
             if count > 0:
                 data['users_by_role'][role] = count
-        
+
         # Group by department
         departments = users.values('department').annotate(count=Count('id')).order_by('-count')
         for dept in departments:
             if dept['department']:
                 data['users_by_department'][dept['department']] = dept['count']
-        
+
         return data
-    
+
     @staticmethod
     def _generate_book_report(start_date, end_date, parameters=None):
         """Generate book report"""
         books = Book.objects.all()
-        
+
         data = {
             'total_books': books.count(),
             'available_books': books.filter(available_quantity__gt=0).count(),
@@ -193,24 +190,24 @@ class ReportService:
                 for b in books.order_by('-created_at')[:50]
             ]
         }
-        
+
         # Group by category
         categories = books.values('category__name').annotate(count=Count('id')).order_by('-count')
         for cat in categories:
             if cat['category__name']:
                 data['books_by_category'][cat['category__name']] = cat['count']
-        
+
         # Group by status
         for status, _ in Book.STATUS_CHOICES:
             count = books.filter(status=status).count()
             if count > 0:
                 data['books_by_status'][status] = count
-        
+
         # Most borrowed books
         most_borrowed = books.annotate(
             borrow_count=Count('borrowings')
         ).filter(borrow_count__gt=0).order_by('-borrow_count')[:10]
-        
+
         for b in most_borrowed:
             data['most_borrowed_books'].append({
                 'title': b.title,
@@ -218,12 +215,12 @@ class ReportService:
                 'borrow_count': b.borrowings.count(),
                 'average_rating': float(b.reviews.aggregate(Avg('rating'))['rating__avg'] or 0)
             })
-        
+
         # Top rated books
         top_rated = books.annotate(
             avg_rating=Avg('reviews__rating')
         ).filter(avg_rating__isnull=False).order_by('-avg_rating')[:10]
-        
+
         for b in top_rated:
             data['top_rated_books'].append({
                 'title': b.title,
@@ -231,14 +228,14 @@ class ReportService:
                 'average_rating': float(b.reviews.aggregate(Avg('rating'))['rating__avg'] or 0),
                 'review_count': b.reviews.count()
             })
-        
+
         return data
-    
+
     @staticmethod
     def _generate_overdue_report(start_date, end_date, parameters=None):
         """Generate overdue report"""
         overdue = BorrowRecord.objects.filter(status='overdue')
-        
+
         data = {
             'total_overdue': overdue.count(),
             'total_fines': float(overdue.aggregate(Sum('fine_amount'))['fine_amount__sum'] or 0),
@@ -259,24 +256,25 @@ class ReportService:
                 for b in overdue.order_by('due_date')[:50]
             ]
         }
-        
+
         # Group by user
-        overdue_users = overdue.values('user__username').annotate(count=Count('id')).order_by('-count')
+        overdue_users = overdue.values('user__username').annotate(
+            count=Count('id')).order_by('-count')
         for u in overdue_users:
             data['overdue_by_user'][u['user__username']] = u['count']
-        
+
         # Group by book
         overdue_books = overdue.values('book__title').annotate(count=Count('id')).order_by('-count')
         for b in overdue_books:
             data['overdue_by_book'][b['book__title']] = b['count']
-        
+
         return data
-    
+
     @staticmethod
     def _generate_fine_report(start_date, end_date, parameters=None):
         """Generate fine report"""
         fines = BorrowRecord.objects.filter(fine_amount__gt=0)
-        
+
         data = {
             'total_fines': fines.count(),
             'total_amount': float(fines.aggregate(Sum('fine_amount'))['fine_amount__sum'] or 0),
@@ -298,15 +296,16 @@ class ReportService:
                 for b in fines.order_by('-fine_amount')[:50]
             ]
         }
-        
+
         # Group by user
-        fine_users = fines.values('user__username').annotate(total=Sum('fine_amount')).order_by('-total')
+        fine_users = fines.values('user__username').annotate(
+            total=Sum('fine_amount')).order_by('-total')
         for u in fine_users:
             data['fines_by_user'][u['user__username']] = float(u['total'])
-        
+
         # Group by month
         for i in range(12):
-            month = timezone.now().date() - timedelta(days=30*i)
+            month = timezone.now().date() - timedelta(days=30 * i)
             month_name = month.strftime('%B %Y')
             month_fines = fines.filter(
                 created_at__year=month.year,
@@ -314,14 +313,14 @@ class ReportService:
             ).aggregate(total=Sum('fine_amount'))['total'] or 0
             if month_fines > 0:
                 data['fines_by_month'][month_name] = float(month_fines)
-        
+
         return data
-    
+
     @staticmethod
     def _generate_inventory_report(start_date, end_date, parameters=None):
         """Generate inventory report"""
         books = Book.objects.all()
-        
+
         data = {
             'total_books': books.count(),
             'total_copies': books.aggregate(Sum('quantity'))['quantity__sum'] or 0,
@@ -334,13 +333,13 @@ class ReportService:
             'inventory_value': 0,
             'category_details': []
         }
-        
+
         # Group by location
         locations = books.values('location').annotate(count=Count('id')).order_by('-count')
         for loc in locations:
             if loc['location']:
                 data['books_by_location'][loc['location']] = loc['count']
-        
+
         # Group by category with details
         categories = Category.objects.annotate(book_count=Count('books'))
         for cat in categories:
@@ -352,20 +351,20 @@ class ReportService:
                 'available_copies': cat_books.aggregate(Sum('available_quantity'))['available_quantity__sum'] or 0,
                 'borrowed_copies': cat_books.filter(status='borrowed').count()
             })
-        
+
         return data
-    
+
     @staticmethod
     def _generate_popular_books_report(start_date, end_date, parameters=None):
         """Generate popular books report"""
         limit = parameters.get('limit', 10) if parameters else 10
-        
+
         books = Book.objects.annotate(
             borrow_count=Count('borrowings', filter=Q(borrowings__status='returned')),
             avg_rating=Avg('reviews__rating'),
             review_count=Count('reviews')
         ).filter(borrow_count__gt=0).order_by('-borrow_count')[:limit]
-        
+
         data = {
             'report_period': f"{start_date} to {end_date}",
             'popular_books': [
@@ -382,9 +381,9 @@ class ReportService:
                 for i, b in enumerate(books)
             ]
         }
-        
+
         return data
-    
+
     @staticmethod
     def _generate_category_report(start_date, end_date, parameters=None):
         """Generate category report"""
@@ -393,7 +392,7 @@ class ReportService:
             borrow_count=Count('books__borrowings', filter=Q(books__borrowings__status='returned')),
             avg_rating=Avg('books__reviews__rating')
         ).order_by('-borrow_count')
-        
+
         data = {
             'total_categories': categories.count(),
             'categories': [
@@ -408,7 +407,7 @@ class ReportService:
             ],
             'top_categories': []
         }
-        
+
         # Top categories by borrow count
         top_cats = categories[:5]
         total_borrows = categories.aggregate(total=Sum('borrow_count'))['total'] or 1
@@ -420,16 +419,16 @@ class ReportService:
             }
             for cat in top_cats
         ]
-        
+
         return data
-    
+
     @staticmethod
     def _generate_damage_report(start_date, end_date, parameters=None):
         """Generate damage report"""
         damaged = BorrowRecord.objects.filter(
             damage_status__in=['minor', 'moderate', 'severe', 'lost']
         )
-        
+
         data = {
             'total_damaged': damaged.count(),
             'damage_by_status': {},
@@ -446,30 +445,30 @@ class ReportService:
                 for b in damaged.order_by('-damage_reported_at')[:50]
             ]
         }
-        
+
         damage_costs_map = {
             'minor': 5,
             'moderate': 15,
             'severe': 30,
             'lost': 50
         }
-        
+
         for status, label in BorrowRecord.DAMAGE_STATUS_CHOICES:
             count = damaged.filter(damage_status=status).count()
             if count > 0:
                 data['damage_by_status'][status] = count
                 data['damage_costs'][status] = count * damage_costs_map.get(status, 0)
-        
+
         return data
-    
+
     @staticmethod
     def _generate_digital_resources_report(start_date, end_date, parameters=None):
         """Generate digital resources report"""
         try:
             from apps.digital_resources.models import DigitalResource
-            
+
             resources = DigitalResource.objects.all()
-            
+
             data = {
                 'total_resources': resources.count(),
                 'resources_by_type': {},
@@ -486,34 +485,34 @@ class ReportService:
                     for r in resources.order_by('-uploaded_at')[:50]
                 ]
             }
-            
+
             # Group by type if field exists
             if hasattr(DigitalResource, 'resource_type'):
                 resource_types = resources.values('resource_type').annotate(count=Count('id'))
                 for rt in resource_types:
                     if rt['resource_type']:
                         data['resources_by_type'][rt['resource_type']] = rt['count']
-            
+
             # Group by category if field exists
             if hasattr(DigitalResource, 'category'):
                 categories = resources.values('category').annotate(count=Count('id'))
                 for cat in categories:
                     if cat['category']:
                         data['resources_by_category'][cat['category']] = cat['count']
-            
+
             return data
-            
+
         except ImportError:
             return {
                 'total_resources': 0,
                 'message': 'Digital resources module not available'
             }
-    
+
     @staticmethod
     def _generate_daily_report(start_date, end_date, parameters=None):
         """Generate daily report"""
         today = timezone.now().date()
-        
+
         data = {
             'report_date': today.strftime('%Y-%m-%d'),
             'new_borrowings': BorrowRecord.objects.filter(borrow_date__date=today).count(),
@@ -526,7 +525,7 @@ class ReportService:
             'daily_borrowings': [],
             'overdue_items': []
         }
-        
+
         # Daily borrowings
         daily_borrowings = BorrowRecord.objects.filter(borrow_date__date=today)[:20]
         data['daily_borrowings'] = [
@@ -538,7 +537,7 @@ class ReportService:
             }
             for b in daily_borrowings
         ]
-        
+
         # Overdue items
         overdue = BorrowRecord.objects.filter(status='overdue')[:20]
         data['overdue_items'] = [
@@ -551,15 +550,15 @@ class ReportService:
             }
             for b in overdue
         ]
-        
+
         return data
-    
+
     @staticmethod
     def _generate_monthly_report(start_date, end_date, parameters=None):
         """Generate monthly report"""
         today = timezone.now().date()
         month_start = today.replace(day=1)
-        
+
         data = {
             'report_month': today.strftime('%B %Y'),
             'month_start': month_start.strftime('%Y-%m-%d'),
@@ -575,12 +574,14 @@ class ReportService:
             'popular_books': [],
             'monthly_trend': []
         }
-        
+
         # Popular books this month
         popular = Book.objects.annotate(
-            borrow_count=Count('borrowings', filter=Q(borrowings__borrow_date__date__gte=month_start))
+            borrow_count=Count(
+                'borrowings', filter=Q(
+                    borrowings__borrow_date__date__gte=month_start))
         ).filter(borrow_count__gt=0).order_by('-borrow_count')[:5]
-        
+
         data['popular_books'] = [
             {
                 'title': b.title,
@@ -589,10 +590,10 @@ class ReportService:
             }
             for b in popular
         ]
-        
+
         # Monthly trend (last 12 months)
         for i in range(12):
-            month = today.replace(day=1) - timedelta(days=30*i)
+            month = today.replace(day=1) - timedelta(days=30 * i)
             count = BorrowRecord.objects.filter(
                 borrow_date__year=month.year,
                 borrow_date__month=month.month
@@ -601,14 +602,14 @@ class ReportService:
                 'month': month.strftime('%b %Y'),
                 'borrowings': count
             })
-        
+
         return data
-    
+
     @staticmethod
     def _generate_yearly_report(start_date, end_date, parameters=None):
         """Generate yearly report"""
         year = timezone.now().year
-        
+
         data = {
             'report_year': year,
             'total_borrowings': BorrowRecord.objects.filter(borrow_date__year=year).count(),
@@ -622,7 +623,7 @@ class ReportService:
             'top_books_of_year': [],
             'monthly_breakdown': {}
         }
-        
+
         # Monthly breakdown
         for month in range(1, 13):
             count = BorrowRecord.objects.filter(
@@ -630,12 +631,12 @@ class ReportService:
                 borrow_date__month=month
             ).count()
             data['monthly_breakdown'][month] = count
-        
+
         # Top books of the year
         top_books = Book.objects.annotate(
             borrow_count=Count('borrowings', filter=Q(borrowings__borrow_date__year=year))
         ).filter(borrow_count__gt=0).order_by('-borrow_count')[:10]
-        
+
         data['top_books_of_year'] = [
             {
                 'title': b.title,
@@ -644,29 +645,29 @@ class ReportService:
             }
             for b in top_books
         ]
-        
+
         return data
-    
+
     # ==================== Report Export Functions ====================
-    
+
     @staticmethod
     def export_to_pdf(report_data, title, filename=None):
         """Export report data to PDF"""
         if not HAS_REPORTLAB:
             return None
-        
+
         try:
             if not filename:
                 filename = f"report_{timezone.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-            
+
             from django.http import HttpResponse
             response = HttpResponse(content_type='application/pdf')
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
-            
+
             doc = SimpleDocTemplate(response, pagesize=landscape(letter))
             styles = getSampleStyleSheet()
             story = []
-            
+
             # Title
             title_style = ParagraphStyle(
                 'CustomTitle',
@@ -677,7 +678,7 @@ class ReportService:
             )
             story.append(Paragraph(title, title_style))
             story.append(Spacer(1, 20))
-            
+
             # Date
             date_style = ParagraphStyle(
                 'DateStyle',
@@ -685,9 +686,13 @@ class ReportService:
                 fontSize=10,
                 textColor=colors.grey
             )
-            story.append(Paragraph(f"Generated: {timezone.now().strftime('%Y-%m-%d %H:%M:%S')}", date_style))
+            story.append(
+                Paragraph(
+                    f"Generated: {
+                        timezone.now().strftime('%Y-%m-%d %H:%M:%S')}",
+                    date_style))
             story.append(Spacer(1, 20))
-            
+
             # Format data for table
             if isinstance(report_data, dict):
                 # Convert dict to table rows
@@ -700,13 +705,13 @@ class ReportService:
                         headers = list(value[0].keys())
                         table_data = [['#'] + [h.replace('_', ' ').title() for h in headers]]
                         for i, item in enumerate(value):
-                            row = [str(i+1)] + [str(item.get(h, '')) for h in headers]
+                            row = [str(i + 1)] + [str(item.get(h, '')) for h in headers]
                             table_data.append(row)
                         break
-                
+
                 # Create table
                 if len(table_data) > 1:
-                    col_widths = [1.5*inch] + [2*inch] * (len(table_data[0]) - 1)
+                    col_widths = [1.5 * inch] + [2 * inch] * (len(table_data[0]) - 1)
                     table = Table(table_data, colWidths=col_widths[:len(table_data[0])])
                     table.setStyle(TableStyle([
                         ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
@@ -719,46 +724,46 @@ class ReportService:
                         ('GRID', (0, 0), (-1, -1), 1, colors.black)
                     ]))
                     story.append(table)
-            
+
             doc.build(story)
             return response
-            
+
         except Exception as e:
             logger.error(f"Error exporting to PDF: {str(e)}")
             return None
-    
+
     @staticmethod
     def export_to_excel(report_data, title, filename=None):
         """Export report data to Excel"""
         if not HAS_OPENPYXL:
             return None
-        
+
         try:
             if not filename:
                 filename = f"report_{timezone.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-            
+
             from django.http import HttpResponse
             response = HttpResponse(
                 content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             )
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
-            
+
             wb = Workbook()
             ws = wb.active
             ws.title = "Report"
-            
+
             # Title
             ws['A1'] = title
             ws['A1'].font = Font(size=16, bold=True)
             ws.merge_cells('A1:D1')
-            
+
             # Headers
             headers = ['Metric', 'Value', 'Details', 'Date']
             for col, header in enumerate(headers, 1):
                 cell = ws.cell(row=2, column=col, value=header)
                 cell.font = Font(bold=True)
                 cell.fill = PatternFill(start_color="CCCCCC", end_color="CCCCCC", fill_type="solid")
-            
+
             # Data
             row = 3
             if isinstance(report_data, dict):
@@ -767,7 +772,7 @@ class ReportService:
                         ws.cell(row=row, column=1, value=str(key).replace('_', ' ').title())
                         ws.cell(row=row, column=2, value=str(value))
                         row += 1
-            
+
             # Auto-adjust column widths
             for column in ws.columns:
                 max_length = 0
@@ -776,37 +781,37 @@ class ReportService:
                     try:
                         if len(str(cell.value)) > max_length:
                             max_length = len(str(cell.value))
-                    except:
+                    except BaseException:
                         pass
                 adjusted_width = min(max_length + 2, 50)
                 ws.column_dimensions[column_letter].width = adjusted_width
-            
+
             wb.save(response)
             return response
-            
+
         except Exception as e:
             logger.error(f"Error exporting to Excel: {str(e)}")
             return None
-    
+
     @staticmethod
     def export_to_csv(report_data, title, filename=None):
         """Export report data to CSV"""
         try:
             import csv
-            
+
             if not filename:
                 filename = f"report_{timezone.now().strftime('%Y%m%d_%H%M%S')}.csv"
-            
+
             from django.http import HttpResponse
             response = HttpResponse(content_type='text/csv')
             response['Content-Disposition'] = f'attachment; filename="{filename}"'
-            
+
             writer = csv.writer(response)
-            
+
             # Write title
             writer.writerow([title])
             writer.writerow([])
-            
+
             # Write data
             if isinstance(report_data, dict):
                 writer.writerow(['Metric', 'Value'])
@@ -817,13 +822,13 @@ class ReportService:
                 # Write headers
                 headers = list(report_data[0].keys())
                 writer.writerow([h.replace('_', ' ').title() for h in headers])
-                
+
                 # Write rows
                 for item in report_data:
                     writer.writerow([str(item.get(h, '')) for h in headers])
-            
+
             return response
-            
+
         except Exception as e:
             logger.error(f"Error exporting to CSV: {str(e)}")
             return None

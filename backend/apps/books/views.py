@@ -1,6 +1,5 @@
-from rest_framework import generics, filters, status
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny,IsAuthenticatedOrReadOnly
+from rest_framework import generics, filters
+from rest_framework.permissions import IsAuthenticated, AllowAny, IsAuthenticatedOrReadOnly
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db import models
@@ -15,6 +14,7 @@ from apps.users.permissions import IsLibrarianUser
 from rest_framework.exceptions import ValidationError
 from apps.notifications.services import NotificationService
 
+
 class BookListCreateView(generics.ListCreateAPIView):
     """
     View to list and create books.
@@ -22,6 +22,7 @@ class BookListCreateView(generics.ListCreateAPIView):
     - POST: Create a new book (Librarian/Admin only)
     """
     # Base queryset includes all books; we'll filter in get_queryset based on authentication
+
     def get_queryset(self):
         qs = Book.objects.all()
         if self.request.user.is_anonymous:
@@ -45,9 +46,9 @@ class BookListCreateView(generics.ListCreateAPIView):
             book = serializer.save()
 
             NotificationService.notify_librarians_book_event(
-            book=book,
-            event='added',
-        )
+                book=book,
+                event='added',
+            )
 
 
 class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -58,6 +59,7 @@ class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
     - DELETE: Delete book (Librarian/Admin only)
     """
     # Base queryset includes all books; we'll filter in get_queryset based on authentication
+
     def get_queryset(self):
         qs = Book.objects.all()
         if self.request.user.is_anonymous:
@@ -79,7 +81,7 @@ class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
         return obj
 
         def perform_update(self, serializer):
-            book = serializer.save()
+            serializer.save()
 
         NotificationService.notify_librarians_book_event(
             book=book,
@@ -104,9 +106,9 @@ class BookSearchView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        query = self.request.query_params.get('q', '')
-        category = self.request.query_params.get('category', '')
-        author = self.request.query_params.get('author', '')
+        self.request.query_params.get('q', '')
+        self.request.query_params.get('category', '')
+        self.request.query_params.get('author', '')
 
         # Base queryset includes all books; we'll filter in get_queryset based on authentication
     def get_queryset(self):
@@ -129,6 +131,7 @@ class BookSearchView(generics.ListAPIView):
 
         return queryset.distinct()
 
+
 class CategoryListCreateView(generics.ListCreateAPIView):
     """
     GET  /api/books/categories/ — list all categories (public)
@@ -143,6 +146,7 @@ class CategoryListCreateView(generics.ListCreateAPIView):
         if self.request.method == 'POST':
             return [IsAuthenticated(), IsLibrarianUser()]
         return [AllowAny()]
+
 
 class BookReviewListCreateView(generics.ListCreateAPIView):
     serializer_class = RatingSerializer

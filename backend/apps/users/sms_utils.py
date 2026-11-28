@@ -52,43 +52,43 @@ def _send_via_africastalking(phone, message):
     """Send SMS via Africa's Talking"""
     try:
         import africastalking
-        
+
         # ✅ Read environment from settings
         environment = getattr(settings, 'AT_ENVIRONMENT', 'sandbox')
         username = getattr(settings, 'AT_USERNAME', 'sandbox')
         api_key = getattr(settings, 'AT_API_KEY', '')
-        
+
         logger.info(f"[AT] Initializing: username={username}, env={environment}, phone={phone}")
-        
+
         africastalking.initialize(
             username=username,
             api_key=api_key,
             # ✅ Some SDK versions accept environment here:
             # environment=environment,  # only if your SDK version supports it
         )
-        
+
         sms = africastalking.SMS
         sender_id = getattr(settings, 'AT_SENDER_ID', None)
-        
+
         # ✅ In sandbox, sender_id MUST be None or it may fail
         if environment == 'sandbox':
             sender_id = None
-        
+
         response = sms.send(
             message,
             [phone],
             sender_id=sender_id,
         )
-        
+
         # ✅ IMPORTANT: Check the actual response, not just "no exception"
         logger.info(f"[AT] Response: {response}")
-        
+
         # AT returns {'SMSMessageData': {'Recipients': [{'status': 'Success'|'Failed', ...}]}}
         recipients = response.get('SMSMessageData', {}).get('Recipients', [])
         if not recipients:
             logger.error(f"[AT] No recipients in response: {response}")
             return False
-        
+
         for r in recipients:
             status_code = r.get('statusCode')
             status_msg = r.get('status')
@@ -97,7 +97,7 @@ def _send_via_africastalking(phone, message):
                 # 101 = Success in AT
                 logger.error(f"[AT] Delivery failed: {status_msg}")
                 return False
-        
+
         return True
     except Exception as e:
         logger.error(f"[AT] Africa's Talking error: {str(e)}", exc_info=True)

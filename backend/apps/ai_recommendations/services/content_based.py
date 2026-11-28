@@ -3,7 +3,6 @@ from typing import List, Dict, Any, Optional, Set
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
-from django.db.models import Q
 
 from apps.books.models import Book, Rating
 from apps.borrowing.models import BorrowRecord
@@ -192,13 +191,18 @@ class ContentBasedRecommender:
             cand_meta = self.book_metadata.get(cand_id, {})
             # Determine reason
             reason_parts = []
-            if target_meta.get("category_name") and target_meta.get("category_name") == cand_meta.get("category_name"):
+            if target_meta.get("category_name") and target_meta.get(
+                    "category_name") == cand_meta.get("category_name"):
                 reason_parts.append(f"in {cand_meta['category_name']}")
-            if target_meta.get("author") and target_meta.get("author").lower() == (cand_meta.get("author") or "").lower():
+            if target_meta.get("author") and target_meta.get(
+                    "author").lower() == (cand_meta.get("author") or "").lower():
                 reason_parts.append(f"by {cand_meta['author']}")
 
             if reason_parts:
-                reason = f"Similar to '{target_meta.get('title', 'this book')}' (" + ", ".join(reason_parts) + ")"
+                reason = f"Similar to '{
+                    target_meta.get(
+                        'title',
+                        'this book')}' (" + ", ".join(reason_parts) + ")"
             else:
                 reason = f"Content similarity to '{target_meta.get('title', 'this book')}'"
 
@@ -251,7 +255,9 @@ class ContentBasedRecommender:
                 book_weights[b_id] = max(0.0, book_weights.get(b_id, 0.0) - 1.0)
 
         # 3. Explicit interactions (favorites, reserves, views)
-        interactions = UserBookInteraction.objects.filter(user_id=user_id).values("book_id", "interaction_type")
+        interactions = UserBookInteraction.objects.filter(
+            user_id=user_id).values(
+            "book_id", "interaction_type")
         for act in interactions:
             b_id = act["book_id"]
             itype = act["interaction_type"]

@@ -36,13 +36,28 @@ const BorrowHistory = () => {
         data = [];
       }
 
-      // Process data
-      data = data.map(item => ({
-        ...item,
-        book_details: item.book_details || item.book || {},
-        is_overdue: item.is_overdue || false,
-        payment_amount: item.payment_amount || 0
-      }));
+      // Normalize borrowing records returned by the backend.
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      data = data.map(item => {
+        const dueDate = item.due_date
+          ? new Date(`${item.due_date}T00:00:00`)
+          : null;
+
+        return {
+          ...item,
+          book_details: item.book_details || item.book || {},
+          is_overdue:
+            item.status === 'overdue' ||
+            (
+              item.status === 'issued' &&
+              dueDate &&
+              !Number.isNaN(dueDate.getTime()) &&
+              dueDate < today
+            )
+        };
+      });
 
       setBorrowings(data);
     } catch (error) {
@@ -53,24 +68,15 @@ const BorrowHistory = () => {
     setLoading(false);
   };
 
-  const handleRenew = async (id) => {
-    try {
-      await borrowingService.renewBorrowing(id);
-      toast.success('Book renewed successfully!');
-      fetchBorrowings();
-    } catch (error) {
-      console.error('Error renewing borrowing:', error);
-      toast.error(error.response?.data?.error || 'Failed to renew book');
-    }
-  };
-
   const handleReturnClick = (borrowing) => {
     setSelectedBorrowing(borrowing);
     setShowReturnModal(true);
   };
 
   const handleReturnSuccess = () => {
-    toast.success('Book returned successfully!');
+    toast.success(
+      'Return request submitted successfully. Waiting for librarian inspection.'
+    );
     setShowReturnModal(false);
     setSelectedBorrowing(null);
     fetchBorrowings();
@@ -79,8 +85,15 @@ const BorrowHistory = () => {
   const getFilteredBorrowings = () => {
     switch (filter) {
       case 'active':
-        return borrowings.filter(b => 
-          ['borrowed', 'renewed', 'overdue'].includes(b.status)
+        return borrowings.filter(b =>
+          [
+            'pending',
+            'issued',
+            'overdue',
+            'return_requested',
+            'awaiting_payment',
+            'ready_to_return'
+          ].includes(b.status)
         );
       case 'returned':
         return borrowings.filter(b => b.status === 'returned');
@@ -93,14 +106,14 @@ const BorrowHistory = () => {
 
   const getStatusBadge = (status) => {
     const colors = {
-      borrowed: 'primary',
-      returned: 'success',
-      overdue: 'danger',
-      renewed: 'info',
       pending: 'warning',
-      cancelled: 'secondary',
-      damaged: 'warning',
-      lost: 'danger'
+      issued: 'primary',
+      overdue: 'danger',
+      return_requested: 'info',
+      awaiting_payment: 'warning',
+      ready_to_return: 'info',
+      returned: 'success',
+      rejected: 'secondary'
     };
     return colors[status] || 'secondary';
   };
@@ -122,11 +135,7 @@ const BorrowHistory = () => {
   };
 
   const canReturn = (borrowing) => {
-    return !['returned', 'cancelled', 'damaged', 'lost'].includes(borrowing.status);
-  };
-
-  const canRenew = (borrowing) => {
-    return ['borrowed', 'overdue'].includes(borrowing.status);
+    return ['issued', 'overdue'].includes(borrowing.status);
   };
 
   if (loading) {
@@ -145,7 +154,16 @@ const BorrowHistory = () => {
   // Counts for filters
   const counts = {
     all: borrowings.length,
-    active: borrowings.filter(b => ['borrowed', 'renewed', 'overdue'].includes(b.status)).length,
+    active: borrowings.filter(b =>
+      [
+        'pending',
+        'issued',
+        'overdue',
+        'return_requested',
+        'awaiting_payment',
+        'ready_to_return'
+      ].includes(b.status)
+    ).length,
     returned: borrowings.filter(b => b.status === 'returned').length,
     overdue: borrowings.filter(b => b.is_overdue || b.status === 'overdue').length
   };
@@ -237,7 +255,7 @@ const BorrowHistory = () => {
                       </p>
                     </div>
                     <span className={`badge bg-${getStatusBadge(borrowing.status)}`}>
-                      {borrowing.status?.toUpperCase()}
+                      {borrowing.status?.replaceAll('_', ' ').toUpperCase()}
                     </span>
                   </div>
 
@@ -251,11 +269,7 @@ const BorrowHistory = () => {
                         DAMAGE: {borrowing.damage_status.toUpperCase()}
                       </span>
                     )}
-                    {borrowing.payment_status === 'pending' && borrowing.payment_amount > 0 && (
-                      <span className="badge bg-warning">
-                        PAYMENT PENDING: ${borrowing.payment_amount}
-                      </span>
-                    )}
+
                   </div>
 
                   {/* Dates */}
@@ -263,13 +277,17 @@ const BorrowHistory = () => {
                     <div className="col-6">
                       <strong>Borrowed:</strong>
                       <br />
-                      {new Date(borrowing.borrow_date).toLocaleDateString()}
+                      {borrowing.issue_date
+                        ? new Date(`${borrowing.issue_date}T00:00:00`).toLocaleDateString()
+                        : 'Not issued yet'}
                     </div>
                     <div className="col-6">
                       <strong>Due:</strong>
                       <br />
                       <span className={borrowing.is_overdue ? 'text-danger' : ''}>
-                        {new Date(borrowing.due_date).toLocaleDateString()}
+                        {borrowing.due_date
+                          ? new Date(`${borrowing.due_date}T00:00:00`).toLocaleDateString()
+                          : 'Not assigned yet'}
                       </span>
                     </div>
                   </div>
@@ -281,25 +299,16 @@ const BorrowHistory = () => {
                     </div>
                   )}
 
-                  {borrowing.fine_amount > 0 && (
+                  {Number(borrowing.fine || 0) > 0 && (
                     <div className="alert alert-warning py-2 mb-3">
                       <small>
-                        <strong>Fine:</strong> ${borrowing.fine_amount}
+                        <strong>Fine:</strong> ETB {Number(borrowing.fine).toFixed(2)}
                       </small>
                     </div>
                   )}
 
                   {/* Actions */}
                   <div className="d-flex gap-2">
-                    {canRenew(borrowing) && (
-                      <button
-                        className="btn btn-sm btn-outline-info flex-fill"
-                        onClick={() => handleRenew(borrowing.id)}
-                      >
-                        <i className="bi bi-arrow-repeat me-1"></i>
-                        Renew
-                      </button>
-                    )}
                     
                     {canReturn(borrowing) && (
                       <button

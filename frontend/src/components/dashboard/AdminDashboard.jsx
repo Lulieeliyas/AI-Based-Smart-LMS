@@ -1,12 +1,4 @@
-
-# 1. Fix the package-lock automatically
-git checkout --ours frontend/package-lock.json
-git add frontend/package-lock.json
-
-# 2. Overwrite the conflicted frontend files with the correct code
-cat << 'EOF' > frontend/src/components/dashboard/AdminDashboard.jsx
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
 import DashboardStats from './DashboardStats';
 import { getSystemStats } from '../../services/adminStatsService';
 import AdminFeatures from '../admin/AdminFeatures';
@@ -70,4 +62,5 @@ const AdminDashboard = () => {
     </div>
   );
 };
+
 export default AdminDashboard;

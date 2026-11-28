@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from datetime import timedelta
+from decimal import Decimal
 import dj_database_url
 from core.constants import DEFAULT_BORROW_DAYS, FINE_PER_DAY
 
@@ -139,37 +140,20 @@ TIME_ZONE = 'Africa/Addis_Ababa'
 USE_I18N = True
 USE_TZ = True
 
-<<<<<<< HEAD
 # Borrowing and fine policies
 
-BORROW_DAYS_STUDENT = int(
-    os.getenv("STUDENT_BORROW_DAYS", "14")
-)
+BORROW_DAYS_STUDENT = int(os.getenv("STUDENT_BORROW_DAYS", "14"))
+BORROW_DAYS_HEALTH_STUDENT = int(os.getenv("HEALTH_STUDENT_BORROW_DAYS", "30"))
+BORROW_DAYS_LAW_STUDENT = int(os.getenv("LAW_STUDENT_BORROW_DAYS", "30"))
+BORROW_DAYS_ACADEMIC_STAFF = int(os.getenv("ACADEMIC_STAFF_BORROW_DAYS", "30"))
+BORROW_DAYS_OTHER = int(os.getenv("OTHER_BORROW_DAYS", "14"))
 
-BORROW_DAYS_HEALTH_STUDENT = int(
-    os.getenv("HEALTH_STUDENT_BORROW_DAYS", "30")
-)
-
-BORROW_DAYS_LAW_STUDENT = int(
-    os.getenv("LAW_STUDENT_BORROW_DAYS", "30")
-)
-
-BORROW_DAYS_ACADEMIC_STAFF = int(
-    os.getenv("ACADEMIC_STAFF_BORROW_DAYS", "30")
-)
-
-BORROW_DAYS_OTHER = int(
-    os.getenv("OTHER_BORROW_DAYS", "14")
-)
-
-# Keep the old setting for compatibility.
+# Backward compatibility for existing code.
 BORROW_DAYS = BORROW_DAYS_STUDENT
 
 FINE_PER_DAY = Decimal(os.getenv("FINE_PER_DAY", "5"))
 FINE_CURRENCY = "ETB"
 
-=======
->>>>>>> 3d92b850 (Implement librarian return inspection and fine management)
 # ==========================================
 # STATIC & MEDIA FILES
 # ==========================================
@@ -184,48 +168,37 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-<<<<<<< HEAD
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-    "http://localhost:5175",
-    "http://127.0.0.1:5175",
-    "https://ai-based-smart-lms.vercel.app",
-]
-=======
-# ==========================================
-# CORS & CSRF SETTINGS
-# ==========================================
+# CORS and CSRF settings
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
 
-# Read from Render Environment Variables, fallback to localhost
 env_cors = os.getenv(
     "CORS_ALLOWED_ORIGINS",
-    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,https://ai-based-smart-lms.vercel.app"
+    "http://localhost:3000,http://127.0.0.1:3000,"
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:5174,http://127.0.0.1:5174,"
+    "http://localhost:5175,http://127.0.0.1:5175,"
+    "https://ai-based-smart-lms.vercel.app"
 )
-CORS_ALLOWED_ORIGINS = [origin.strip() for origin in env_cors.split(',') if origin.strip()]
+CORS_ALLOWED_ORIGINS = [
+    origin.strip() for origin in env_cors.split(",") if origin.strip()
+]
 
 env_csrf = os.getenv(
     "CSRF_TRUSTED_ORIGINS",
-    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,https://ai-based-smart-lms.vercel.app,https://ai-library-backend-u07r.onrender.com"
+    "http://localhost:3000,http://127.0.0.1:3000,"
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:5174,http://127.0.0.1:5174,"
+    "http://localhost:5175,http://127.0.0.1:5175,"
+    "https://ai-based-smart-lms.vercel.app,"
+    "https://ai-library-backend-u07r.onrender.com"
 )
-CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in env_csrf.split(',') if origin.strip()]
->>>>>>> 3d92b850 (Implement librarian return inspection and fine management)
+
 
 CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-    "https://ai-based-smart-lms.vercel.app",
-    "https://ai-library-backend-u07r.onrender.com",
+    origin.strip()
+    for origin in env_csrf.split(",")
+    if origin.strip()
 ]
 
 # REST Framework settings

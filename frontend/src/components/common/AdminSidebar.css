@@ -1,3 +1,4 @@
+
 /* =========================================
    FIXED SIDEBAR CONTAINER
 ========================================= */
@@ -15,48 +16,61 @@
     min-height: 0;
     flex-shrink: 0;
 
-    background: #17243a;
-    color: #ffffff;
-
     display: flex;
     flex-direction: column;
 
+    background: #17243a;
+    color: #ffffff;
+
     overflow: hidden;
+
     transition: width 0.25s ease;
 }
 
-/* Collapsed: show only menu button */
+/* Collapsed sidebar */
 .admin-sidebar.collapsed {
     width: 58px;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none;
 }
 
-/* Expanded: show complete navigation */
+/* Expanded sidebar */
 .admin-sidebar.expanded {
     width: 270px;
-    box-shadow: 5px 0 20px rgba(0, 0, 0, 0.25);
+    background: #17243a !important;
+    color: #ffffff;
+    box-shadow: 5px 0 20px rgba(0, 0, 0, 0.15);
 }
 
 /* =========================================
-   SIDEBAR HEADER
+   SIDEBAR HEADER - FIXED
 ========================================= */
 
 .sidebar-header {
-    height: 60px;
+    flex: 0 0 60px;
     min-height: 60px;
 
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 18px;
 
-    padding: 0 15px;
+    gap: 10px;
+    padding: 0 12px;
 
+    background: #17243a;
     border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.admin-sidebar.collapsed .sidebar-header {
+    background: transparent;
+    border-bottom: none;
 }
 
 .sidebar-toggle {
     width: 32px;
     height: 38px;
+    flex-shrink: 0;
 
     display: flex;
     justify-content: center;
@@ -70,12 +84,23 @@
 
     font-size: 25px;
     cursor: pointer;
-    flex-shrink: 0;
 }
 
 .sidebar-toggle:hover {
     background: #304766;
     color: #ffffff;
+}
+
+.admin-sidebar.collapsed .sidebar-toggle {
+    color: #17243a;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.admin-sidebar.collapsed .sidebar-toggle:hover {
+    color: #17243a;
+    background: transparent;
 }
 
 .sidebar-title {
@@ -86,19 +111,25 @@
 }
 
 /* =========================================
-   NAVIGATION
+   NAVIGATION - ONLY SCROLLABLE SECTION
 ========================================= */
 
 .sidebar-navigation {
-    flex: 1;
+    flex: 1 1 0;
+    height: 0;
     min-height: 0;
 
     overflow-y: auto;
     overflow-x: hidden;
 
-    padding: 14px 10px 20px;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #50627c transparent;
+
+    padding: 8px 6px 12px;
 }
 
+/* Chrome, Edge and Safari scrollbar */
 .sidebar-navigation::-webkit-scrollbar {
     width: 5px;
 }
@@ -108,8 +139,13 @@
     border-radius: 10px;
 }
 
+.sidebar-navigation::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+/* Section headings */
 .sidebar-section-title {
-    padding: 12px 10px 8px;
+    padding: 8px 8px 5px;
 
     color: #91a5c0;
     font-size: 11px;
@@ -117,20 +153,24 @@
     letter-spacing: 1px;
 }
 
+/* =========================================
+   NAVIGATION LINKS AND BUTTONS
+========================================= */
+
 .sidebar-link,
 .sidebar-group-button {
     width: 100%;
-    min-height: 43px;
+    min-height: 38px;
 
     display: flex;
     align-items: center;
-    gap: 13px;
+    gap: 9px;
 
-    padding: 10px 12px;
-    margin-bottom: 4px;
+    padding: 7px 8px;
+    margin-bottom: 2px;
 
     border: none;
-    border-radius: 7px;
+    border-radius: 4px;
 
     background: transparent;
     color: #d4deed;
@@ -144,15 +184,24 @@
     transition: background 0.2s ease, color 0.2s ease;
 }
 
+.sidebar-link span,
+.sidebar-group-button span {
+    white-space: nowrap;
+}
+
 .sidebar-link i,
 .sidebar-group-button i {
-    font-size: 17px;
-    min-width: 20px;
+    min-width: 18px;
+    width: 18px;
+
+    font-size: 16px;
+    text-align: center;
 }
 
 .sidebar-link:hover,
-.sidebar-group-button:hover {
-    background: #263b59;
+.sidebar-group-button:hover,
+.sidebar-group-button.group-open {
+    background: rgba(255, 255, 255, 0.08);
     color: #ffffff;
 }
 
@@ -162,55 +211,67 @@
     font-weight: 600;
 }
 
-.sidebar-group-button.group-open {
-    background: #263b59;
-    color: #ffffff;
-}
-
 /* =========================================
    DROPDOWN SUBMENU
 ========================================= */
 
+.sidebar-group {
+    width: 100%;
+}
+
 .sidebar-submenu {
-    margin: 4px 0 8px 18px;
-    padding-left: 12px;
+    margin: 2px 0 5px 12px;
+    padding-left: 7px;
 
     border-left: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .sidebar-submenu .sidebar-link {
-    min-height: 38px;
-    padding: 8px 10px;
+    min-height: 34px;
+    padding: 6px 7px;
     font-size: 13px;
 }
 
 /* =========================================
-   DIVIDERS AND USER
+   DIVIDERS
 ========================================= */
 
 .sidebar-divider {
     height: 1px;
     background: rgba(255, 255, 255, 0.15);
-    margin: 14px 8px;
+    margin: 8px 5px;
 }
 
+/* =========================================
+   USER SECTION - FIXED AT BOTTOM
+========================================= */
+
 .sidebar-user {
+    flex: 0 0 auto;
+
     display: flex;
     align-items: center;
     gap: 10px;
 
-    margin-top: 18px;
-    padding: 13px 10px;
+    margin-top: 0;
+    padding: 12px 10px;
 
     border-top: 1px solid rgba(255, 255, 255, 0.15);
 
+    background: #17243a;
     color: #aebbd0;
+
     font-size: 11px;
     font-weight: 700;
 }
 
+.sidebar-user i {
+    font-size: 17px;
+    min-width: 18px;
+}
+
 /* =========================================
-   OVERLAY
+   SIDEBAR OVERLAY
 ========================================= */
 
 .sidebar-overlay {
@@ -218,10 +279,10 @@
     top: 70px;
     right: 0;
     bottom: 0;
-    display: block;
     left: 0;
 
     z-index: 1040;
+
     background: rgba(0, 0, 0, 0.35);
 }
 
@@ -245,137 +306,11 @@
     }
 
     .sidebar-header {
-        height: 55px;
+        flex-basis: 55px;
         min-height: 55px;
     }
 
     .sidebar-overlay {
         top: 60px;
     }
-
-}
-/* =========================================
-   COMPACT ADMIN NAVIGATION
-   Remove unnecessary spacing around icons
-========================================= */
-
-.sidebar-navigation {
-    padding: 8px 6px 12px;
-}
-
-.sidebar-section-title {
-    padding: 8px 8px 5px;
-}
-
-.sidebar-link,
-.sidebar-group-button {
-    min-height: 38px;
-    padding: 7px 8px;
-    margin-bottom: 2px;
-    gap: 9px;
-    border-radius: 4px;
-}
-
-.sidebar-link i,
-.sidebar-group-button i {
-    min-width: 18px;
-    width: 18px;
-    font-size: 16px;
-    text-align: center;
-}
-
-/* Keep menu icons clean without separate dark blocks */
-.sidebar-link,
-.sidebar-group-button {
-    background: transparent;
-}
-
-.sidebar-link:hover,
-.sidebar-group-button:hover,
-.sidebar-group-button.group-open {
-    background: rgba(255, 255, 255, 0.08);
-}
-
-.sidebar-link.active {
-    background: #315b91;
-}
-
-/* Compact nested menu */
-.sidebar-submenu {
-    margin: 2px 0 5px 12px;
-    padding-left: 7px;
-}
-
-.sidebar-submenu .sidebar-link {
-    min-height: 34px;
-    padding: 6px 7px;
-}
-
-/* Remove unnecessary spacing around separators */
-.sidebar-divider {
-    margin: 8px 5px;
-}
-
-/* Compact header */
-.sidebar-header {
-    gap: 10px;
-    padding: 0 12px;
-}
-
-.sidebar-user {
-    margin-top: 8px;
-    padding: 9px 8px;
-}
-
-/* =========================================
-   COLLAPSED SIDEBAR: TRANSPARENT
-========================================= */
-
-.admin-sidebar.collapsed {
-    background: transparent !important;
-    box-shadow: none !important;
-    border: none;
-}
-
-.admin-sidebar.collapsed .sidebar-header {
-    background: transparent;
-    border-bottom: none;
-}
-
-/* Only the menu icon remains visible */
-.admin-sidebar.collapsed .sidebar-toggle {
-    color: #17243a;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-}
-
-.admin-sidebar.collapsed .sidebar-toggle:hover {
-    color: #17243a;
-    background: transparent;
-}
-
-/* =========================================
-   EXPANDED SIDEBAR: DARK NAVIGATION
-========================================= */
-
-.admin-sidebar.expanded {
-    background: #17243a !important;
-    color: #ffffff;
-    box-shadow: 5px 0 20px rgba(0, 0, 0, 0.15);
-}
-
-.admin-sidebar.expanded .sidebar-header {
-    background: #17243a;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.admin-sidebar.expanded .sidebar-toggle {
-    color: #ffffff;
-    background: transparent;
-}
-
-.admin-sidebar.expanded .sidebar-toggle:hover {
-    background: #304766;
-    color: #ffffff;
 }

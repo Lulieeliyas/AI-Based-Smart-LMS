@@ -56,7 +56,6 @@ body {
 /* Prevent the navbar dropdown from being clipped */
 .app-navbar .dropdown-menu {
   z-index: 1055;
-<<<<<<< HEAD
 }
 
 /* Fix mobile menu display */
@@ -376,6 +375,4 @@ footer {
     .page-container {
         padding: 20px 10px;
     }
-=======
->>>>>>> 3d92b850 (Implement librarian return inspection and fine management)
 }

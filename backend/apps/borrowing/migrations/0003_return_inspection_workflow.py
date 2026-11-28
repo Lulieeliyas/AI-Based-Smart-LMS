@@ -31,34 +31,29 @@ class Migration(migrations.Migration):
             ),
         ),
 
-        # These columns already exist in MySQL.
-        # Update Django's migration state without creating them again.
-        migrations.SeparateDatabaseAndState(
-            database_operations=[],
-            state_operations=[
-                migrations.AddField(
-                    model_name="borrowrecord",
-                    name="return_requested_at",
-                    field=models.DateTimeField(blank=True, null=True),
-                ),
-                migrations.AddField(
-                    model_name="borrowrecord",
-                    name="inspected_at",
-                    field=models.DateTimeField(blank=True, null=True),
-                ),
-                migrations.AddField(
-                    model_name="borrowrecord",
-                    name="damage_fine",
-                    field=models.DecimalField(
-                        decimal_places=2,
-                        default=0,
-                        max_digits=8,
-                    ),
-                ),
-            ],
+        migrations.AddField(
+            model_name="borrowrecord",
+            name="return_requested_at",
+            field=models.DateTimeField(blank=True, null=True),
         ),
 
-        # These columns do not yet exist in MySQL.
+        migrations.AddField(
+            model_name="borrowrecord",
+            name="inspected_at",
+            field=models.DateTimeField(blank=True, null=True),
+        ),
+
+        migrations.AddField(
+            model_name="borrowrecord",
+            name="damage_fine",
+            field=models.DecimalField(
+                decimal_places=2,
+                default=0,
+                max_digits=8,
+            ),
+        ),
+
+        # Add the remaining return-inspection fields.
         migrations.AddField(
             model_name="borrowrecord",
             name="damage_status",

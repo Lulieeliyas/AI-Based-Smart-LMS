@@ -48,18 +48,18 @@ urlpatterns = [
     ),
 
     path(
-    "",
-    FineListView.as_view(),
-    name="fine-list",
+        "",
+        FineListView.as_view(),
+        name="fine-list",
     ),
 
     path(
-    "payments/webhook/",
-    ChapaFineWebhookView.as_view(),
-    name="chapa-fine-webhook",
+        "payments/webhook/",
+        ChapaFineWebhookView.as_view(),
+        name="chapa-fine-webhook",
     ),
 
-        # Fine payment extensions
+    # Fine payment extensions
     path(
         "extensions/",
         FineExtensionRequestListCreateView.as_view(),

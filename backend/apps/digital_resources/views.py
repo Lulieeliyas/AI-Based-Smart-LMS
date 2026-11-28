@@ -5,7 +5,7 @@ import mimetypes
 
 
 from django.db.models import F, Q
-from django.http import FileResponse, Http404, HttpResponseRedirect
+from django.http import FileResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -22,6 +22,7 @@ from .serializers import (
     DigitalResourceListSerializer,
 )
 from apps.notifications.services import NotificationService
+
 
 def is_digital_officer(user):
     if not user or not user.is_authenticated:
@@ -202,11 +203,11 @@ class DigitalResourceListCreateView(generics.ListCreateAPIView):
             initial_status = "verified" if is_officer else "pending"
 
             resource = serializer.save(
-            uploaded_by=user,
-            quality_status=initial_status,
-            verified_by=user if is_officer else None,
-            verified_at=timezone.now() if is_officer else None,
-        )
+                uploaded_by=user,
+                quality_status=initial_status,
+                verified_by=user if is_officer else None,
+                verified_at=timezone.now() if is_officer else None,
+            )
 
         NotificationService.notify_digital_officers_resource_event(
             resource=resource,
@@ -217,9 +218,9 @@ class DigitalResourceListCreateView(generics.ListCreateAPIView):
             resource = serializer.save()
 
             NotificationService.notify_digital_officers_resource_event(
-            resource=resource,
-            event='updated',
-        )
+                resource=resource,
+                event='updated',
+            )
 
     def perform_destroy(self, instance):
         NotificationService.notify_digital_officers_resource_event(

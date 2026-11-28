@@ -1,14 +1,10 @@
-from rest_framework import serializers,generics
+from rest_framework import serializers
 from django.contrib.auth import authenticate
-from rest_framework.permissions import IsAuthenticated
 from django.contrib.auth.password_validation import validate_password
-from django.core.validators import validate_email
-from django.core.exceptions import ValidationError
 from .models import User, UserActivityLog, AuthorizedUser
 from django.db.models import Q
 import re
-import dns.resolver
-from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+
 
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
@@ -27,7 +23,7 @@ class UserSerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id', 'username', 'role', 'last_login', 'created_at', 'updated_at',
             'is_staff', 'is_superuser', 'is_email_verified', 'max_books_allowed',
-            ]
+        ]
         extra_kwargs = {
             'profile_picture': {'required': False, 'allow_null': True},
             'email': {'required': False},
@@ -57,10 +53,9 @@ class UserSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if not request or not request.user.is_staff:
             raise serializers.ValidationError(
-            "Only staff administrators can change account activation."
-        )
+                "Only staff administrators can change account activation."
+            )
         return value
-
 
     def validate_email(self, value):
         """Ensure email uniqueness when creating or updating a user."""
