@@ -119,26 +119,25 @@ class BookSearchView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        self.request.query_params.get('q', '')
-        self.request.query_params.get('category', '')
-        self.request.query_params.get('author', '')
+        queryset = Book.objects.all()
 
-        # Base queryset includes all books; we'll filter in get_queryset based on authentication
-    def get_queryset(self):
-        qs = Book.objects.all()
-        if self.request.user.is_anonymous:
-            qs = qs.filter(access_type=Book.AccessType.PUBLIC)
-        return qs
+        query = self.request.query_params.get("q", "").strip()
+        category = self.request.query_params.get("category", "").strip()
+        author = self.request.query_params.get("author", "").strip()
 
         if query:
             queryset = queryset.filter(
-                models.Q(title__icontains=query) |
-                models.Q(author__icontains=query) |
-                models.Q(isbn__icontains=query) |
-                models.Q(publisher__icontains=query)
+                models.Q(title__icontains=query)
+                | models.Q(author__icontains=query)
+                | models.Q(isbn__icontains=query)
+                | models.Q(publisher__icontains=query)
             )
+
         if category:
-            queryset = queryset.filter(category__name__icontains=category)
+            queryset = queryset.filter(
+                category__name__icontains=category
+            )
+
         if author:
             queryset = queryset.filter(author__icontains=author)
 

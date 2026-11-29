@@ -1,6 +1,6 @@
 
 from datetime import date
-
+from django.utils import timezone
 from django.db.models import Q
 from rest_framework import viewsets, permissions
 from rest_framework.decorators import action
@@ -45,31 +45,19 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         user = self.request.user
 
         qs = BorrowRecord.objects.select_related(
-            "user",
-            "book",
-            "return_confirmed_by",
+        "user",
+        "book",
+        "book__category",
+        "return_confirmed_by",
         )
 
-        if user.role in ("librarian", "admin", "digital_officer"):
-            return qs.all()
-
-        return qs.filter(user=user)
-
-    # -----------------------------------------
-    # STUDENT: CHECK BORROWING ELIGIBILITY
-    # -----------------------------------------
-
-        queryset = BorrowRecord.objects.select_related(
-            "user",
-            "book",
-            "book__category",
-            "return_confirmed_by",
-        )
-
+        # Librarians can access all borrowing records.
         if user.role == "librarian":
-            return queryset
+            return qs
 
-        return queryset.filter(user=user)
+        # Other users, including admins and digital officers,
+        # can access only their own borrowing records.
+        return qs.filter(user=user)
 
     def staff_only(self, request):
         if request.user.role not in (
