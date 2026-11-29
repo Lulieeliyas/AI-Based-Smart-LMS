@@ -5,8 +5,7 @@ from django.test import TestCase
 from apps.users.models import User, AuthorizedUser
 from apps.books.models import Book
 from apps.borrowing.models import BorrowRecord
-from apps.borrowing.services import issue_book
-
+from apps.borrowing.services import issue_book, approve_borrow
 
 class BookIssuingDueDateTests(TestCase):
 
@@ -45,28 +44,35 @@ class BookIssuingDueDateTests(TestCase):
 
     def assert_borrowing_period(self, user, expected_days):
         book = self.create_book()
+        librarian = self.create_user(
+            role="librarian",
+            student_id="test_librarian",
+            )
 
-        # Notifications are not the subject of these tests.
+        # Submitting a request should create a pending record.
         with patch("apps.borrowing.services.Notification.objects.create"):
             record = issue_book(user, book.id)
+            self.assertEqual(record.status, BorrowRecord.Status.PENDING)
 
-        self.assertEqual(
-            (record.due_date - record.issue_date).days,
-            expected_days,
-        )
+            # A pending request must not reduce available copies.
+            book.refresh_from_db()
+            self.assertEqual(book.available_copies, 5)
 
+            # The librarian approves the request.
+            approve_borrow(record.pk, librarian)
+
+        # Check the final approved borrowing record.
         record.refresh_from_db()
-
-        self.assertEqual(
-            (record.due_date - record.issue_date).days,
-            expected_days,
-        )
-
-        # A pending request does not reserve inventory.
-        self.assertEqual(record.status, BorrowRecord.Status.PENDING)
-
         book.refresh_from_db()
-        self.assertEqual(book.available_copies, 5)
+
+        self.assertEqual(record.status, BorrowRecord.Status.ISSUED)
+        self.assertIsNotNone(record.issue_date)
+
+        actual_days = (record.due_date - record.issue_date).days
+        self.assertEqual(actual_days, expected_days)
+
+        # Approval should reduce available copies by one.
+        self.assertEqual(book.available_copies, 4)
 
     def test_health_student_receives_30_days(self):
         user = self.create_user(
