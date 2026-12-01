@@ -227,4 +227,4 @@ This project was developed collaboratively by a group of Software Engineering st
 
 ## 📄 License
 
-Add the appropriate license information if the project is distributed under an open-source license.
+Computing and Informatics, software engineering Department
