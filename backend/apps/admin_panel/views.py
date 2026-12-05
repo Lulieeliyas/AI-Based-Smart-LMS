@@ -1,4 +1,3 @@
-
 import os
 import shutil
 import subprocess
@@ -24,13 +23,7 @@ from apps.users.models import User
 from apps.fines.models import Fine
 from apps.users.permissions import IsAdminUser as IsLMSAdmin
 
-from .models import (
-    BackupRecord,
-    SystemSetting,
-    RestoreLog,
-    AuditLog,
-)
-
+from .models import BackupRecord, SystemSetting, RestoreLog, AuditLog
 from .serializers import (
     BackupRecordSerializer,
     SystemSettingSerializer,
@@ -38,74 +31,50 @@ from .serializers import (
     AuditLogSerializer,
 )
 
-
 # ==================================================
 # BACKUP CONFIGURATION
 # ==================================================
-
 BACKUP_DIR = Path(settings.BASE_DIR) / "backups"
 
-
 # ==================================================
-# AUDIT LOG HELPER
+# AUDIT LOG HELPERS
 # ==================================================
+def get_client_ip(request):
+    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+    if x_forwarded_for:
+        return x_forwarded_for.split(',')[0]
+    return request.META.get('REMOTE_ADDR')
 
-def write_audit_log(
-    request,
-    action,
-    object_repr,
-    details=None,
-    success=True,
-):
-    """Record an administrative action."""
-
+def write_audit_log(request, action, object_repr, details=None, success=True):
+    """Record an administrative action with IP and Device tracking."""
     try:
         AuditLog.objects.create(
-            actor=(
-                request.user
-                if request.user.is_authenticated
-                else None
-            ),
+            actor=request.user if request.user.is_authenticated else None,
             action=action,
             object_repr=str(object_repr)[:255],
             details=details or {},
             success=success,
+            ip_address=get_client_ip(request),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')
         )
     except Exception:
-        # Audit failure should not interrupt another operation.
         pass
-
 
 # ==================================================
 # ADMIN DASHBOARD STATISTICS
 # ==================================================
-
 class SystemStatsView(APIView):
-
     permission_classes = [IsLMSAdmin]
 
     def get(self, request, *args, **kwargs):
-
         today = timezone.localdate()
 
-        # BOOK STATISTICS
-
+        # BOOK STATISTICS (Fixed to use correct fields)
         total_book_titles = Book.objects.count()
-
-        total_books = (
-            Book.objects.aggregate(
-                total=Sum("total_copies")
-            )["total"] or 0
-        )
-
-        available_books = (
-            Book.objects.aggregate(
-                total=Sum("available_copies")
-            )["total"] or 0
-        )
+        total_books = Book.objects.aggregate(total=Sum("total_copies"))["total"] or 0
+        available_books = Book.objects.aggregate(total=Sum("available_copies"))["total"] or 0
 
         # BORROWING STATISTICS
-
         active_queryset = BorrowRecord.objects.filter(
             status__in=[
                 BorrowRecord.Status.ISSUED,
@@ -115,10 +84,7 @@ class SystemStatsView(APIView):
 
         overdue_queryset = BorrowRecord.objects.filter(
             Q(status=BorrowRecord.Status.OVERDUE)
-            | Q(
-                status=BorrowRecord.Status.ISSUED,
-                due_date__lt=today,
-            )
+            | Q(status=BorrowRecord.Status.ISSUED, due_date__lt=today)
         )
 
         active_borrowings = active_queryset.count()
@@ -131,26 +97,16 @@ class SystemStatsView(APIView):
         total_borrowings = BorrowRecord.objects.count()
 
         # USER STATISTICS
-
-        active_users = User.objects.filter(
-            is_active=True
-        ).count()
-
+        active_users = User.objects.filter(is_active=True).count()
         total_users = User.objects.count()
 
         # CATEGORY AND DIGITAL RESOURCE STATISTICS
-
         total_categories = Category.objects.count()
-
         total_digital_resources = DigitalResource.objects.count()
 
         # FINE STATISTICS
-
         fine_totals = Fine.objects.filter(
-            status__in=[
-                Fine.Status.UNPAID,
-                Fine.Status.PARTIALLY_PAID,
-            ]
+            status__in=[Fine.Status.UNPAID, Fine.Status.PARTIALLY_PAID]
         ).aggregate(
             amount=Sum("amount"),
             paid=Sum("paid_amount"),
@@ -167,67 +123,48 @@ class SystemStatsView(APIView):
             "total_books": total_books,
             "total_book_titles": total_book_titles,
             "available_books": available_books,
-
             "borrowed_books": active_borrowings,
             "total_borrowings": total_borrowings,
             "active_borrowings": active_borrowings,
             "overdue_books": overdue_borrowings,
             "overdue_borrowings": overdue_borrowings,
             "returned_borrowings": returned_borrowings,
-
             "active_users": active_users,
             "total_users": total_users,
-
             "total_categories": total_categories,
             "total_digital_resources": total_digital_resources,
-
             "total_fines": str(outstanding_fines),
             "total_fine_records": total_fine_records,
         })
 
-
 # ==================================================
 # DATABASE BACKUP VIEWSET
 # ==================================================
-
 class BackupRecordViewSet(viewsets.ModelViewSet):
-
     serializer_class = BackupRecordSerializer
     permission_classes = [IsLMSAdmin]
     queryset = BackupRecord.objects.all()
 
     def create(self, request, *args, **kwargs):
-
         database = settings.DATABASES["default"]
 
         if database["ENGINE"] != "django.db.backends.mysql":
             return Response(
-                {
-                    "error": "Automatic backups currently require MySQL."
-                },
+                {"error": "Automatic backups currently require MySQL."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         mysqldump = shutil.which("mysqldump")
-
         if not mysqldump:
             return Response(
                 {"error": "mysqldump is not installed."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        BACKUP_DIR.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
         timestamp = timezone.now().strftime("%Y%m%d_%H%M%S")
-
-        filename = (
-            f"library_backup_{timestamp}_"
-            f"{uuid.uuid4().hex[:8]}.sql"
-        )
-
+        filename = f"library_backup_{timestamp}_{uuid.uuid4().hex[:8]}.sql"
         backup_path = BACKUP_DIR / filename
 
         record = BackupRecord.objects.create(
@@ -237,9 +174,7 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
         )
 
         env = os.environ.copy()
-
         password = database.get("PASSWORD")
-
         if password:
             env["MYSQL_PWD"] = str(password)
 
@@ -257,9 +192,7 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
         ]
 
         try:
-
             with open(backup_path, "wb") as backup_file:
-
                 result = subprocess.run(
                     command,
                     stdout=backup_file,
@@ -270,37 +203,21 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
                 )
 
             if result.returncode != 0:
-
-                error = result.stderr.decode(
-                    "utf-8",
-                    errors="replace",
-                )
-
+                error = result.stderr.decode("utf-8", errors="replace")
                 raise RuntimeError(error[-2000:])
 
             size = backup_path.stat().st_size
-
             if size == 0:
-                raise RuntimeError(
-                    "The generated backup file is empty."
-                )
+                raise RuntimeError("The generated backup file is empty.")
 
             record.size_bytes = size
             record.status = "completed"
+            record.save(update_fields=["size_bytes", "status"])
 
-            record.save(
-                update_fields=["size_bytes", "status"]
-            )
-
-            write_audit_log(
-                request,
-                "BACKUP_CREATED",
-                filename,
-                {
-                    "backup_id": record.pk,
-                    "size_bytes": size,
-                },
-            )
+            write_audit_log(request, "BACKUP_CREATED", filename, {
+                "backup_id": record.pk,
+                "size_bytes": size,
+            })
 
             return Response(
                 BackupRecordSerializer(record).data,
@@ -308,22 +225,15 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
             )
 
         except Exception as exc:
-
             if backup_path.exists():
                 backup_path.unlink()
 
             record.status = "failed"
-
-            record.save(
-                update_fields=["status"]
-            )
+            record.save(update_fields=["status"])
 
             write_audit_log(
-                request,
-                "BACKUP_FAILED",
-                filename,
-                {"error": str(exc)[:1000]},
-                success=False,
+                request, "BACKUP_FAILED", filename,
+                {"error": str(exc)[:1000]}, success=False
             )
 
             return Response(
@@ -334,11 +244,8 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-    # DOWNLOAD BACKUP
-
     @action(detail=True, methods=["get"])
     def download(self, request, pk=None):
-
         record = self.get_object()
 
         if record.status != "completed":
@@ -348,7 +255,6 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
             )
 
         filename = Path(record.filename).name
-
         if filename != record.filename:
             return Response(
                 {"error": "Invalid backup filename."},
@@ -356,19 +262,13 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
             )
 
         backup_path = BACKUP_DIR / filename
-
         if not backup_path.is_file():
             return Response(
                 {"error": "Backup file not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        write_audit_log(
-            request,
-            "BACKUP_DOWNLOADED",
-            filename,
-            {"backup_id": record.pk},
-        )
+        write_audit_log(request, "BACKUP_DOWNLOADED", filename, {"backup_id": record.pk})
 
         return FileResponse(
             open(backup_path, "rb"),
@@ -377,12 +277,8 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
             content_type="application/sql",
         )
 
-    # DELETE BACKUP
-
     def destroy(self, request, *args, **kwargs):
-
         record = self.get_object()
-
         filename = Path(record.filename).name
 
         if filename != record.filename:
@@ -395,88 +291,46 @@ class BackupRecordViewSet(viewsets.ModelViewSet):
 
         if record.restore_logs.exists():
             return Response(
-                {
-                    "error": (
-                        "This backup has restore history "
-                        "and cannot be deleted."
-                    )
-                },
+                {"error": "This backup has restore history and cannot be deleted."},
                 status=status.HTTP_409_CONFLICT,
             )
 
         if backup_path.exists():
             backup_path.unlink()
 
-        write_audit_log(
-            request,
-            "BACKUP_DELETED",
-            filename,
-            {"backup_id": record.pk},
-        )
-
+        write_audit_log(request, "BACKUP_DELETED", filename, {"backup_id": record.pk})
         record.delete()
 
-        return Response(
-            status=status.HTTP_204_NO_CONTENT
-        )
-
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 # ==================================================
 # SYSTEM SETTINGS VIEWSET
 # ==================================================
-
 class SystemSettingViewSet(viewsets.ModelViewSet):
-
     queryset = SystemSetting.objects.all()
     serializer_class = SystemSettingSerializer
     permission_classes = [IsLMSAdmin]
 
     def perform_update(self, serializer):
-
         instance = serializer.save()
-
-        write_audit_log(
-            self.request,
-            "SYSTEM_SETTING_UPDATED",
-            instance.key,
-            {"value": instance.value},
-        )
+        write_audit_log(self.request, "SYSTEM_SETTING_UPDATED", instance.key, {"value": instance.value})
 
     def perform_destroy(self, instance):
-
-        write_audit_log(
-            self.request,
-            "SYSTEM_SETTING_DELETED",
-            instance.key,
-        )
-
+        write_audit_log(self.request, "SYSTEM_SETTING_DELETED", instance.key)
         instance.delete()
-
 
 # ==================================================
 # RESTORE HISTORY VIEWSET
 # ==================================================
-
 class RestoreLogViewSet(viewsets.ReadOnlyModelViewSet):
-
-    queryset = RestoreLog.objects.select_related(
-        "backup",
-        "initiated_by",
-    ).all()
-
+    queryset = RestoreLog.objects.select_related("backup", "initiated_by").all()
     serializer_class = RestoreLogSerializer
     permission_classes = [IsLMSAdmin]
-
 
 # ==================================================
 # AUDIT LOG VIEWSET
 # ==================================================
-
 class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
-
-    queryset = AuditLog.objects.select_related(
-        "actor"
-    ).all()
-
+    queryset = AuditLog.objects.select_related("actor").all()
     serializer_class = AuditLogSerializer
     permission_classes = [IsLMSAdmin]

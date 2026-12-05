@@ -284,6 +284,7 @@ class ReportSubmissionWorkflowTests(APITestCase):
             )
         )
         self.assertEqual(download_response.status_code, status.HTTP_200_OK)
+        download_response.close()
 
         # Admin records receipt.
         receive_response = self.client.post(
@@ -341,6 +342,7 @@ class ReportSubmissionWorkflowTests(APITestCase):
         self.client.force_authenticate(user=self.student)
         owner_response = self.client.get(download_url)
         self.assertEqual(owner_response.status_code, status.HTTP_200_OK)
+        owner_response.close()
 
         # Another student cannot download it.
         self.client.force_authenticate(user=self.student_two)
@@ -354,6 +356,7 @@ class ReportSubmissionWorkflowTests(APITestCase):
             librarian_response.status_code,
             status.HTTP_200_OK,
         )
+        librarian_response.close()
 
         # Admin cannot download an attachment before forwarding.
         self.client.force_authenticate(user=self.admin)

@@ -1,0 +1,1017 @@
+
+/* =====================================================
+   MAU SMART LIBRARY
+   PROFESSIONAL AI LIBRARY LOGIN PAGE
+===================================================== */
+
+:root {
+  --mau-blue: #0866df;
+  --mau-blue-light: #1689ff;
+  --mau-blue-dark: #063b91;
+  --mau-navy: #061b42;
+  --mau-gold: #ffc629;
+  --mau-white: #ffffff;
+  --mau-text: #102c5b;
+  --mau-muted: #64748b;
+  --mau-border: #d9e5f5;
+}
+
+.mau-login,
+.mau-login * {
+  box-sizing: border-box;
+}
+
+.mau-login {
+  min-height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+  background: #edf4ff;
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+.mau-login-layout {
+  min-height: 100vh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 57% 43%;
+}
+
+/* =====================================================
+   LEFT HERO SECTION
+===================================================== */
+
+.mau-hero {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 42px 5.5%;
+  color: white;
+  background:
+    radial-gradient(circle at 15% 15%, #126bd0 0%, transparent 38%),
+    linear-gradient(135deg, #03142f 0%, #063778 55%, #0759bd 100%);
+}
+
+/* CAMPUS IMAGE */
+
+.mau-campus-image {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-image: url(
+    "https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=2000&q=90"
+  );
+  background-size: cover;
+  background-position: center;
+  transform: scale(1.04);
+  opacity: 0.78;
+}
+
+/* IMAGE OVERLAY */
+
+.mau-hero-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(
+      110deg,
+      rgba(2, 16, 43, 0.97) 0%,
+      rgba(3, 36, 91, 0.88) 48%,
+      rgba(4, 71, 157, 0.53) 100%
+    ),
+    linear-gradient(
+      0deg,
+      rgba(1, 13, 36, 0.94) 0%,
+      transparent 65%
+    );
+  pointer-events: none;
+}
+
+/* DECORATIVE LIGHT */
+
+.mau-hero::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  width: 520px;
+  height: 520px;
+  right: -220px;
+  top: 12%;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 0 0 45px rgba(255, 255, 255, 0.025),
+    0 0 0 95px rgba(255, 255, 255, 0.02);
+  pointer-events: none;
+}
+
+.mau-hero::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  width: 320px;
+  height: 320px;
+  left: -180px;
+  bottom: -170px;
+  border-radius: 50%;
+  background: rgba(15, 132, 255, 0.18);
+  filter: blur(30px);
+  pointer-events: none;
+}
+
+/* =====================================================
+   BRANDING
+===================================================== */
+
+.mau-brand {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.mau-brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 15px;
+  text-decoration: none !important;
+  color: white !important;
+}
+
+.mau-brand-icon {
+  width: 62px;
+  height: 62px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: white;
+  font-size: 34px;
+  background: linear-gradient(145deg, #159bff, #0751bd);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 17px;
+  box-shadow:
+    0 8px 25px rgba(0, 120, 255, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: all 0.25s ease;
+}
+
+.mau-brand-logo:hover .mau-brand-icon {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 30px rgba(0, 140, 255, 0.45);
+}
+
+.mau-brand-text h1 {
+  margin: 0;
+  color: white;
+  font-size: clamp(21px, 2.2vw, 29px);
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.8px;
+  text-shadow: 0 3px 15px rgba(0, 0, 0, 0.2);
+}
+
+.mau-brand-text h1 span {
+  color: var(--mau-gold);
+}
+
+.mau-brand-text p {
+  margin: 7px 0 0;
+  color: #c5e2ff;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 2px;
+  line-height: 1.5;
+}
+
+/* SLOGAN */
+
+.mau-slogan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: white;
+  font-family: "Caveat", cursive;
+  font-size: clamp(21px, 2.3vw, 32px);
+  line-height: 1.05;
+  transform: rotate(-5deg);
+  white-space: nowrap;
+}
+
+.mau-slogan div {
+  width: 95%;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 100%;
+  background: var(--mau-gold);
+  transform: rotate(-5deg);
+}
+
+/* =====================================================
+   HERO CONTENT
+===================================================== */
+
+.mau-hero-content {
+  position: relative;
+  z-index: 3;
+  max-width: 620px;
+  margin-top: clamp(65px, 10vh, 105px);
+}
+
+.mau-hero-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 21px;
+  padding: 9px 15px;
+  border: 1px solid rgba(164, 211, 255, 0.3);
+  border-radius: 30px;
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  color: #c7e3ff;
+}
+
+.mau-hero-label span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #39d7c4;
+  box-shadow: 0 0 12px #39d7c4;
+}
+
+.mau-hero-content h2 {
+  font-size: clamp(37px, 4.1vw, 57px);
+  line-height: 1.12;
+  font-weight: 850;
+  letter-spacing: -2px;
+  margin: 0;
+  color: white;
+}
+
+.mau-hero-content h2 span {
+  color: var(--mau-gold);
+}
+
+.mau-hero-description {
+  max-width: 440px;
+  color: #dceaff;
+  font-size: 15px;
+  line-height: 1.8;
+  margin: 22px 0 27px;
+}
+
+/* FEATURES */
+
+.mau-features {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.mau-feature {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: white;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.mau-feature-icon {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  border: 1px solid rgba(100, 190, 255, 0.45);
+  background: linear-gradient(
+    145deg,
+    rgba(8, 133, 245, 0.9),
+    rgba(6, 63, 158, 0.95)
+  );
+  color: white;
+  font-size: 18px;
+  box-shadow: 0 5px 18px rgba(0, 91, 220, 0.25);
+}
+
+/* HERO FOOTER */
+
+.mau-hero-footer {
+  position: absolute;
+  z-index: 3;
+  bottom: 30px;
+  left: 5.5%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  color: #d0e2fa;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.mau-footer-line {
+  height: 1px;
+  width: 35px;
+  background: var(--mau-gold);
+}
+
+/* FLOATING CIRCLES */
+
+.mau-floating-circle {
+  position: absolute;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 50%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.circle-one {
+  width: 360px;
+  height: 360px;
+  right: -150px;
+  top: 25%;
+}
+
+.circle-two {
+  width: 480px;
+  height: 480px;
+  right: -220px;
+  top: 20%;
+}
+
+/* =====================================================
+   RIGHT LOGIN SECTION
+===================================================== */
+
+.mau-form-section {
+  position: relative;
+  min-height: 100vh;
+  padding: 65px 35px 55px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      rgba(75, 149, 255, 0.16),
+      transparent 38%
+    ),
+    radial-gradient(
+      circle at 0% 100%,
+      rgba(8, 102, 223, 0.07),
+      transparent 35%
+    ),
+    #f2f7ff;
+}
+
+.mau-top-decoration {
+  position: absolute;
+  top: -220px;
+  right: -180px;
+  width: 400px;
+  height: 400px;
+  border-radius: 50%;
+  border: 45px solid rgba(0, 99, 230, 0.06);
+  pointer-events: none;
+}
+
+.mau-back-link {
+  position: absolute;
+  top: 26px;
+  right: 35px;
+  color: #64748b;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: color 0.2s ease;
+}
+
+.mau-back-link:hover {
+  color: var(--mau-blue);
+}
+
+/* =====================================================
+   LOGIN CARD
+===================================================== */
+
+.mau-login-card {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 480px;
+  padding: 29px 38px;
+  border-radius: 25px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 25px 65px rgba(18, 56, 117, 0.10),
+    0 4px 16px rgba(18, 56, 117, 0.04);
+}
+
+/* USER AVATAR */
+
+.mau-user-avatar {
+  width: 82px;
+  height: 82px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 13px;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #1689ff, #062b79);
+  color: white;
+  font-size: 38px;
+  box-shadow: 0 10px 25px rgba(0, 79, 189, 0.20);
+}
+
+/* FORM HEADING */
+
+.mau-form-heading {
+  text-align: center;
+  margin-bottom: 25px;
+}
+
+.mau-form-heading h2 {
+  margin: 0 0 8px;
+  color: #102d61;
+  font-size: 32px;
+  font-weight: 850;
+  letter-spacing: -1.1px;
+}
+
+.mau-form-heading p {
+  margin: 0;
+  color: #647895;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* =====================================================
+   INPUT FIELDS
+===================================================== */
+
+.mau-login-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mau-input-group {
+  display: flex;
+  align-items: center;
+  position: relative;
+  height: 53px;
+  width: 100%;
+  background: #ffffff;
+  border: 1.5px solid #d3dfef;
+  border-radius: 12px;
+  overflow: hidden;
+  transition: all 0.25s ease;
+}
+
+.mau-input-group:hover {
+  border-color: #a9c8f0;
+}
+
+.mau-input-group:focus-within {
+  border-color: #0879f9;
+  box-shadow: 0 0 0 4px rgba(8, 121, 249, 0.08);
+}
+
+.mau-input-icon {
+  width: 52px;
+  height: 100%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #f1f6ff;
+  color: #0755b9;
+  font-size: 18px;
+}
+
+.mau-input-group input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 13px;
+  border: none;
+  outline: none;
+  color: #183b73;
+  font-family: inherit;
+  font-size: 13px;
+  background: transparent;
+}
+
+.mau-input-group input::placeholder {
+  color: #8292ac;
+}
+
+.mau-password-toggle {
+  width: 45px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: #7181a0;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.mau-password-toggle:hover {
+  color: var(--mau-blue);
+}
+
+/* =====================================================
+   FORM OPTIONS
+===================================================== */
+
+.mau-form-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 3px;
+}
+
+.mau-remember {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-size: 12px;
+  color: #17396e;
+  font-weight: 600;
+}
+
+.mau-remember input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.mau-checkmark {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  border: 1.5px solid #9cb4d5;
+  background: white;
+  display: grid;
+  place-items: center;
+}
+
+.mau-remember input:checked + .mau-checkmark {
+  background: #0869e7;
+  border-color: #0869e7;
+}
+
+.mau-remember input:checked + .mau-checkmark::after {
+  content: "✓";
+  color: white;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.mau-remember input:focus-visible + .mau-checkmark {
+  outline: 3px solid rgba(8, 105, 231, 0.2);
+}
+
+.mau-form-options > a {
+  color: #075fe0;
+  font-size: 12px;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.mau-form-options > a:hover {
+  text-decoration: underline;
+}
+
+/* =====================================================
+   SIGN IN BUTTON
+===================================================== */
+
+.mau-signin-button {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 3px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #0784f8, #063b91);
+  color: white;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  cursor: pointer;
+  box-shadow: 0 7px 17px rgba(0, 90, 207, 0.17);
+  transition: all 0.25s ease;
+}
+
+.mau-signin-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 11px 23px rgba(0, 90, 207, 0.25);
+  background: linear-gradient(110deg, #006ee0, #05276f);
+}
+
+.mau-signin-button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.mau-signin-button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.mau-signin-button i {
+  font-size: 17px;
+}
+
+.mau-spinner {
+  width: 17px;
+  height: 17px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: mauSpin 0.7s linear infinite;
+}
+
+@keyframes mauSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =====================================================
+   DIVIDER
+===================================================== */
+
+.mau-or-divider {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 17px 0;
+  color: #163c78;
+}
+
+.mau-or-divider span {
+  height: 1px;
+  flex: 1;
+  background: #d2deed;
+}
+
+.mau-or-divider b {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+/* =====================================================
+   REGISTRATION SECTION
+===================================================== */
+
+.mau-register-section {
+  text-align: center;
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.mau-register-section h3 {
+  margin: 0 0 6px;
+  color: #17396e;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.mau-register-section p {
+  margin: 0 0 14px;
+  color: #71819b;
+  font-size: 11px;
+}
+
+.mau-register-button {
+  width: 100%;
+  max-width: 280px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  border: 1.5px solid #0751b9;
+  border-radius: 12px;
+  color: #103a79;
+  background: white;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.2px;
+  transition: all 0.25s ease;
+}
+
+.mau-register-button:hover {
+  background: linear-gradient(110deg, #0784f8, #063b91);
+  border-color: transparent;
+  color: white;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(7, 85, 189, 0.22);
+}
+
+.mau-register-button:active {
+  transform: translateY(0);
+}
+.mau-register-button i {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.mau-register-arrow {
+  margin-left: auto;
+}
+
+/* =====================================================
+   SECURITY MESSAGE
+===================================================== */
+
+.mau-security {
+  min-height: 39px;
+  margin-top: 16px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 10px;
+  background: #e5f7f1;
+  border: 1px solid #d1f0e4;
+  color: #07805b;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.mau-security i {
+  font-size: 16px;
+}
+
+/* ERROR MESSAGE */
+
+.mau-error {
+  padding: 11px 13px;
+  margin-bottom: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #b42336;
+  background: #fff0f1;
+  border: 1px solid #ffd1d6;
+  border-radius: 10px;
+  font-size: 12px;
+  overflow: hidden;
+}
+
+/* LOGIN FOOTER */
+
+.mau-login-footer {
+  position: absolute;
+  bottom: 18px;
+  left: 25px;
+  right: 25px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #8292aa;
+  font-size: 10px;
+}
+
+/* =====================================================
+   TABLET RESPONSIVENESS
+===================================================== */
+
+@media (max-width: 1100px) {
+  .mau-login-layout {
+    grid-template-columns: 52% 48%;
+  }
+
+  .mau-hero {
+    padding: 35px 4%;
+  }
+
+  .mau-brand {
+    flex-wrap: wrap;
+  }
+
+  .mau-slogan {
+    font-size: 22px;
+  }
+
+  .mau-login-card {
+    padding: 28px;
+  }
+
+  .mau-form-heading h2 {
+    font-size: 29px;
+  }
+
+  .mau-hero-content h2 {
+    font-size: clamp(35px, 4vw, 48px);
+  }
+}
+
+/* =====================================================
+   MOBILE RESPONSIVENESS
+===================================================== */
+
+@media (max-width: 850px) {
+  .mau-login-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .mau-hero {
+    min-height: 560px;
+    padding: 35px 7%;
+  }
+
+  .mau-form-section {
+    min-height: 680px;
+    padding: 75px 25px 85px;
+  }
+
+  .mau-login-card {
+    max-width: 500px;
+  }
+
+  .mau-hero-footer {
+    left: 7%;
+  }
+
+  .mau-hero-content {
+    margin-top: 70px;
+  }
+}
+
+@media (max-width: 520px) {
+  .mau-hero {
+    min-height: 530px;
+    padding: 27px 23px;
+  }
+
+  .mau-brand-icon {
+    width: 49px;
+    height: 49px;
+    font-size: 27px;
+    border-radius: 13px;
+  }
+
+  .mau-brand-logo {
+    gap: 9px;
+  }
+
+  .mau-brand-text h1 {
+    font-size: 19px;
+  }
+
+  .mau-brand-text p {
+    font-size: 9px;
+    letter-spacing: 1.4px;
+  }
+
+  .mau-slogan {
+    display: none;
+  }
+
+  .mau-hero-content {
+    margin-top: 65px;
+  }
+
+  .mau-hero-content h2 {
+    font-size: 35px;
+    letter-spacing: -1.3px;
+  }
+
+  .mau-hero-description {
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  .mau-feature {
+    font-size: 12px;
+    gap: 11px;
+  }
+
+  .mau-feature-icon {
+    width: 37px;
+    height: 37px;
+    font-size: 16px;
+    border-radius: 11px;
+  }
+
+  .mau-hero-footer {
+    left: 23px;
+    font-size: 8px;
+    bottom: 20px;
+  }
+
+  .mau-form-section {
+    min-height: 650px;
+    padding: 70px 16px 75px;
+  }
+
+  .mau-login-card {
+    padding: 25px 19px;
+    border-radius: 20px;
+  }
+
+  .mau-user-avatar {
+    width: 70px;
+    height: 70px;
+    font-size: 32px;
+  }
+
+  .mau-form-heading {
+    margin-bottom: 22px;
+  }
+
+  .mau-form-heading h2 {
+    font-size: 27px;
+  }
+
+  .mau-form-heading p {
+    font-size: 11px;
+  }
+
+  .mau-input-group {
+    height: 49px;
+  }
+
+  .mau-input-icon {
+    width: 45px;
+    font-size: 16px;
+  }
+
+  .mau-input-group input {
+    font-size: 12px;
+  }
+
+  .mau-signin-button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .mau-register-button {
+    min-height: 42px;
+    font-size: 12px;
+  }
+
+  .mau-form-options > a,
+  .mau-remember {
+    font-size: 10px;
+  }
+
+  .mau-security {
+    font-size: 9px;
+  }
+
+  .mau-login-footer {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    bottom: 12px;
+  }
+
+  .mau-back-link {
+    top: 22px;
+    right: 20px;
+  }
+}
+
+/* =====================================================
+   ACCESSIBILITY
+===================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .mau-login *,
+  .mau-login *::before,
+  .mau-login *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,9 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import apiClient from '../../services/apiClient';
 
-// Same map used by Login.jsx — but redefined here to avoid importing
-// from a component file into a route guard (prevents circular imports).
 const getDashboardPathForRole = (role) => {
   switch (role) {
     case 'admin':
@@ -26,11 +25,49 @@ const ProtectedRoute = ({
   allowedRoles,
   adminOnly = false,
   librarianOnly = false,
+  requiredModule = null,
 }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
+  const [moduleChecking, setModuleChecking] = useState(
+    Boolean(requiredModule && user && user.role === 'librarian')
+  );
+  const [moduleAllowed, setModuleAllowed] = useState(true);
+  const [redirectPath, setRedirectPath] = useState(null);
 
-  if (loading) {
+  useEffect(() => {
+    if (!requiredModule || !user || user.role !== 'librarian') {
+      setModuleChecking(false);
+      setModuleAllowed(true);
+      return;
+    }
+    let mounted = true;
+    setModuleChecking(true);
+    apiClient
+      .get('/users/my-librarian-permissions/')
+      .then((res) => {
+        if (!mounted) return;
+        const data = res.data || {};
+        const resps = Array.isArray(data.responsibilities) ? data.responsibilities : [];
+        if (data.has_assignment && !resps.includes(requiredModule)) {
+          setModuleAllowed(false);
+          setRedirectPath(data.default_external_dashboard?.external_url || '/external-dashboard');
+        } else {
+          setModuleAllowed(true);
+        }
+      })
+      .catch(() => {
+        if (mounted) setModuleAllowed(true);
+      })
+      .finally(() => {
+        if (mounted) setModuleChecking(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [requiredModule, user]);
+
+  if (loading || moduleChecking) {
     return (
       <div className="text-center mt-5">
         <div className="spinner-border text-primary" role="status">
@@ -51,6 +88,10 @@ const ProtectedRoute = ({
 
   if (requiredRoles && !requiredRoles.includes(user.role)) {
     return <Navigate to={getDashboardPathForRole(user.role)} replace />;
+  }
+
+  if (requiredModule && !moduleAllowed) {
+    return <Navigate to={redirectPath || '/external-dashboard'} replace />;
   }
 
   return children;

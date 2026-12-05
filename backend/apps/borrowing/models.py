@@ -44,9 +44,15 @@ class BorrowRecord(models.Model):
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
-        related_name="confirmed_book_returns"
+        related_name="confirmed_book_returns",
     )
-
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="issued_book_borrows",
+    )
     class Meta:
         ordering = ["-issue_date"]
 

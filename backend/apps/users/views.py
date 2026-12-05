@@ -968,22 +968,32 @@ class PublicStatsView(views.APIView):
             is_email_verified=True,
         ).count()
 
-        # Top 10 categories by number of books
+        # Top 10 categories by number of public books
+        from django.db.models import Q
         categories = Category.objects.annotate(
-            book_count=Count("books")
-        ).order_by("-book_count")[:10]
+            book_count=Count("books", filter=Q(books__access_type=Book.AccessType.PUBLIC)),
+            total_book_count=Count("books"),
+        ).filter(book_count__gt=0).order_by("-book_count")[:10]
+
+        public_books_count = Book.objects.filter(access_type=Book.AccessType.PUBLIC).count()
+        public_available_books = Book.objects.filter(
+            access_type=Book.AccessType.PUBLIC,
+            available_copies__gt=0,
+        ).count()
 
         categories_data = [
             {
                 "name": category.name,
                 "count": category.book_count,
+                "total_count": category.total_book_count,
             }
             for category in categories
         ]
 
         return Response({
-            "total_books": total_books,
-            "available_books": available_books,
+            "total_books": public_books_count,
+            "all_catalog_books": total_books,
+            "available_books": public_available_books,
             "total_copies": total_copies,
             "total_categories": total_categories,
             "total_borrowings": total_borrowings,
@@ -996,39 +1006,64 @@ class PublicStatsView(views.APIView):
 
 class PublicBooksView(generics.ListAPIView):
     """
-    Public book list — no login required.
-    Shows all books in the library (read-only).
+    Public book list — open access books available to everyone without login.
+    Private books are strictly excluded from public listing.
     """
     permission_classes = [AllowAny]
     from apps.books.serializers import BookListSerializer
+    from apps.books.views import BookPagination
     serializer_class = BookListSerializer
+    pagination_class = BookPagination
 
     def get_queryset(self):
         from apps.books.models import Book
+        from django.db import models
 
-        queryset = Book.objects.all().order_by('-created_at')
+        queryset = Book.objects.filter(
+            access_type=Book.AccessType.PUBLIC
+        ).select_related('category', 'shelf', 'shelf__section').order_by('-created_at')
 
         # Optional search and filter
-        search = self.request.query_params.get('search', '')
+        search = self.request.query_params.get('search', '') or self.request.query_params.get('q', '')
         category = self.request.query_params.get('category', '')
+        shelf = self.request.query_params.get('shelf', '')
+        section = self.request.query_params.get('section', '')
 
         if search:
-            queryset = queryset.filter(title__icontains=search)
+            queryset = queryset.filter(
+                models.Q(title__icontains=search) |
+                models.Q(author__icontains=search) |
+                models.Q(isbn__icontains=search) |
+                models.Q(description__icontains=search)
+            )
         if category:
-            queryset = queryset.filter(category__name__iexact=category)
+            queryset = queryset.filter(
+                models.Q(category__name__iexact=category) |
+                models.Q(category_id=category if category.isdigit() else 0)
+            )
+        if shelf:
+            queryset = queryset.filter(shelf_id=shelf)
+        if section:
+            queryset = queryset.filter(shelf__section_id=section)
 
         return queryset
 
 
 class PublicBookDetailView(generics.RetrieveAPIView):
     """
-    Public book detail view — no login required.
+    Public book detail view — open access books only (no login required).
+    Private books return 404 to unauthenticated visitors.
     """
     permission_classes = [AllowAny]
     from apps.books.serializers import BookSerializer
     serializer_class = BookSerializer
-    queryset = __import__('apps.books.models', fromlist=['Book']).Book.objects.all()
     lookup_field = 'id'
+
+    def get_queryset(self):
+        from apps.books.models import Book
+        return Book.objects.filter(
+            access_type=Book.AccessType.PUBLIC
+        ).select_related('category', 'shelf', 'shelf__section')
 
 
 class PublicDocumentationView(views.APIView):
@@ -1136,7 +1171,7 @@ class PublicDocumentationView(views.APIView):
 
 class PublicRecentBooksView(generics.ListAPIView):
     """
-    Public view of recently added books — no login required.
+    Public view of recently added books — open access only, no login required.
     """
     permission_classes = [AllowAny]
     from apps.books.serializers import BookListSerializer
@@ -1145,12 +1180,14 @@ class PublicRecentBooksView(generics.ListAPIView):
     def get_queryset(self):
         from apps.books.models import Book
         limit = int(self.request.query_params.get('limit', 10))
-        return Book.objects.all().order_by('-created_at')[:limit]
+        return Book.objects.filter(
+            access_type=Book.AccessType.PUBLIC
+        ).select_related('category', 'shelf', 'shelf__section').order_by('-created_at')[:limit]
 
 
 class PublicPopularBooksView(generics.ListAPIView):
     """
-    Public view of popular books — no login required.
+    Public view of popular books — open access only, no login required.
     """
     permission_classes = [AllowAny]
     from apps.books.serializers import BookListSerializer
@@ -1159,9 +1196,11 @@ class PublicPopularBooksView(generics.ListAPIView):
     def get_queryset(self):
         from apps.books.models import Book
         limit = int(self.request.query_params.get('limit', 10))
-        return Book.objects.annotate(
+        return Book.objects.filter(
+            access_type=Book.AccessType.PUBLIC
+        ).select_related('category', 'shelf', 'shelf__section').annotate(
             borrow_count=Count('borrows')
-        ).filter(borrow_count__gt=0).order_by('-borrow_count')[:limit]
+        ).order_by('-borrow_count', '-created_at')[:limit]
 
 
 class UserViewSet(viewsets.ModelViewSet):

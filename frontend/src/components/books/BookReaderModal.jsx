@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import bookService from '../../services/bookService';
+import api from '../../services/apiClient';
 import { toast } from 'react-toastify';
 import './BookReaderModal.css';
 
@@ -69,7 +70,10 @@ function resolvePdfUrl(rawPath) {
   if (!rawPath) return '';
   let str = String(rawPath).trim();
 
-  // If already an absolute URL with localhost but accessed via IP or another host
+  // Route local backend /media/ and /api/ paths through the same-origin Vite proxy
+  // so X-Frame-Options: SAMEORIGIN allows embedding in <object>/<iframe>.
+  str = str.replace(/^https?:\/\/(localhost|127\.0\.0\.1):8000(\/(media|api)\/)/i, '$2');
+
   if (typeof window !== 'undefined') {
     const curHost = window.location.hostname;
     if (curHost && curHost !== 'localhost' && curHost !== '127.0.0.1') {
@@ -87,7 +91,41 @@ function resolvePdfUrl(rawPath) {
   return clean;
 }
 
+// Official University Seal Overlay Component
+function MauSealWatermark({ seal }) {
+  const sealImg = seal?.image_url || "/images/mau_seal.png";
+  const sealLabel = seal?.short_label || "MAU";
+  const sealName = seal?.name || "Mekdela Amba University";
+
+  return (
+    <div className="mau-seal-watermark-overlay" aria-hidden="true">
+      {/* 1. Top-left corner: university emblem */}
+      <div className="mau-seal-top-left" title={`${sealName} Official Seal`}>
+        <img src={sealImg} alt={`${sealLabel} Emblem`} />
+      </div>
+
+      {/* 2. Bottom-right corner: seal with university identification */}
+      <div className="mau-seal-bottom-right" title={`${sealName} Official Seal`}>
+        <img src={sealImg} alt={`${sealLabel} Seal`} />
+        <span className="mau-seal-label-mau">{sealLabel}</span>
+        <span className="mau-seal-label-sub">{sealName}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function BookReaderModal({ book, onClose, isLibrarian = false, onBookUpdated }) {
+  const [activeSeal, setActiveSeal] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    api.get("/books/seal/active/")
+      .then((res) => {
+        if (mounted && res.data) setActiveSeal(res.data);
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
   const [activeTab, setActiveTab] = useState('reader'); // 'reader' | 'pdf'
   const [currentChapterIndex, setCurrentChapterIndex] = useState(0);
   const [fontSize, setFontSize] = useState(16);
@@ -95,11 +133,37 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
   const [fontFamily, setFontFamily] = useState('serif'); // 'serif' | 'sans'
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [uploadedPdfPath, setUploadedPdfPath] = useState('');
   const [pdfZoom, setPdfZoom] = useState(100);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const fileInputRef = useRef(null);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    try {
+      if (next && containerRef.current?.requestFullscreen) {
+        await containerRef.current.requestFullscreen();
+      } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fallback to CSS 100vw x 100dvh fullscreen (e.g., iOS Safari)
+    }
+  };
 
   // Detect raw PDF path from book
   const rawPdf =
+    uploadedPdfPath ||
     book?.pdf_url ||
     (book?.pdf_file && typeof book.pdf_file === 'string' ? book.pdf_file : '') ||
     (book?.digital_resources?.[0]?.url || '');
@@ -146,7 +210,12 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
 
     setUploadingPdf(true);
     try {
-      await bookService.uploadBookPdf(book.id, file);
+      const response = await bookService.uploadBookPdf(book.id, file);
+      const updated = response?.data ?? response;
+      const newPdf = updated?.pdf_url || updated?.pdf_file || '';
+      if (newPdf) {
+        setUploadedPdfPath(newPdf);
+      }
       toast.success('Book PDF attached successfully!');
       if (onBookUpdated) onBookUpdated();
       setActiveTab('pdf');
@@ -161,8 +230,11 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
   const currentChapter = chapters[currentChapterIndex] || chapters[0];
 
   return (
-    <div className="book-reader-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`book-reader-container theme-${theme}`}>
+    <div
+      className={`book-reader-backdrop ${isFullscreen ? 'is-fullscreen' : ''}`}
+      onClick={(e) => e.target === e.currentTarget && !isFullscreen && onClose()}
+    >
+      <div ref={containerRef} className={`book-reader-container theme-${theme} ${isFullscreen ? 'is-fullscreen' : ''}`}>
         {/* Top Header Bar */}
         <header className="book-reader-header">
           <div className="book-reader-meta">
@@ -173,8 +245,12 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
             </div>
           </div>
 
-          {/* Action & Reader Controls */}
+            {/* Action & Reader Controls */}
           <div className="book-reader-controls">
+            <span className="badge bg-warning text-dark border d-none d-lg-inline-flex align-items-center me-1">
+              <i className="bi bi-award-fill text-primary me-1"></i>
+              {activeSeal?.short_label || 'MAU'} Seal Verified
+            </span>
             {/* View Mode Toggle (PDF vs Reader) */}
             {pdfUrl && (
               <div className="btn-group btn-group-sm me-1" role="group">
@@ -257,30 +333,50 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
               </>
             )}
 
-            {/* In PDF Mode: Pop-out and download tools */}
+            {/* Fullscreen & PDF tools (always stays inside dashboard, never navigates away) */}
             {activeTab === 'pdf' && pdfUrl && (
               <div className="d-flex align-items-center gap-1">
-                <a
-                  href={pdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-sm btn-outline-info"
-                  title="Open PDF in new browser tab (optimal for mobile & pinch-zoom)"
-                >
-                  <i className="bi bi-box-arrow-up-right me-1"></i>
-                  <span className="d-none d-md-inline">Full Screen / Pop-out</span>
-                  <span className="d-md-none">Open</span>
-                </a>
-                <a
-                  href={pdfUrl}
-                  download
-                  className="btn btn-sm btn-outline-light d-none d-sm-inline-flex"
-                  title="Download PDF file"
-                >
-                  <i className="bi bi-download"></i>
-                </a>
+                <div className="reader-tool-group d-none d-md-flex">
+                  <button
+                    type="button"
+                    className="reader-tool-btn"
+                    onClick={() => setPdfZoom((z) => Math.max(60, z - 15))}
+                    title="Zoom out"
+                  >
+                    −
+                  </button>
+                  <span className="reader-tool-btn" style={{ cursor: 'default' }}>{pdfZoom}%</span>
+                  <button
+                    type="button"
+                    className="reader-tool-btn"
+                    onClick={() => setPdfZoom((z) => Math.min(200, z + 15))}
+                    title="Zoom in"
+                  >
+                    +
+                  </button>
+                </div>
+                {Boolean(book?.allow_download !== false) && (
+                  <a
+                    href={pdfUrl}
+                    download
+                    className="btn btn-sm btn-outline-light d-none d-sm-inline-flex"
+                    title="Download PDF file"
+                  >
+                    <i className="bi bi-download"></i>
+                  </a>
+                )}
               </div>
             )}
+
+            <button
+              type="button"
+              className={`btn btn-sm ${isFullscreen ? 'btn-info' : 'btn-outline-info'}`}
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Exit full screen' : 'Expand to full screen'}
+            >
+              <i className={`bi ${isFullscreen ? 'bi-fullscreen-exit' : 'bi-arrows-fullscreen'} me-1`}></i>
+              <span className="d-none d-md-inline">{isFullscreen ? 'Exit Full Screen' : 'Full Screen'}</span>
+            </button>
 
             {/* Librarian PDF Upload */}
             {isLibrarian && (
@@ -321,43 +417,31 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
         <div className="book-reader-body">
           {activeTab === 'pdf' && pdfUrl ? (
             <div className="pdf-viewer-wrapper">
-              {/* Mobile notice banner */}
-              <div className="pdf-mobile-banner d-md-none p-2 bg-dark text-white text-center small border-bottom border-secondary">
-                <span>📱 Reading on mobile? </span>
-                <a
-                  href={pdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-info fw-bold text-decoration-underline"
-                >
-                  Tap here for full-screen pinch-to-zoom ↗
-                </a>
-              </div>
-
+              <MauSealWatermark seal={activeSeal} />
               {/* Robust PDF embed container */}
               <div className="pdf-frame-container">
                 <object
-                  data={`${pdfUrl}#toolbar=1&navpanes=1`}
+                  key={`${pdfUrl}-${pdfZoom}`}
+                  data={`${pdfUrl}#toolbar=1&navpanes=1&zoom=${pdfZoom}`}
                   type="application/pdf"
                   className="pdf-object"
                   title={book?.title || 'Book PDF'}
                 >
                   {/* Fallback iframe */}
                   <iframe
-                    src={`${pdfUrl}#toolbar=1&navpanes=1`}
+                    src={`${pdfUrl}#toolbar=1&navpanes=1&zoom=${pdfZoom}`}
                     title={book?.title || 'Book PDF'}
                     className="pdf-iframe"
                   >
-                    <div className="p-4 text-center">
+                    <div className="p-4 text-center text-white">
                       <p>Unable to embed PDF directly in this browser view.</p>
                       <a
                         href={pdfUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        download
                         className="btn btn-primary"
                       >
-                        <i className="bi bi-file-earmark-pdf me-2"></i>
-                        Open PDF in New Window
+                        <i className="bi bi-download me-2"></i>
+                        Download PDF
                       </a>
                     </div>
                   </iframe>
@@ -408,6 +492,7 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
                 style={{ fontSize: `${fontSize}px` }}
                 onClick={() => showMobileSidebar && setShowMobileSidebar(false)}
               >
+                <MauSealWatermark seal={activeSeal} />
                 <div className="reader-text-container">
                   <header className="chapter-heading">
                     <span className="section-label">Section {currentChapterIndex + 1} of {chapters.length}</span>

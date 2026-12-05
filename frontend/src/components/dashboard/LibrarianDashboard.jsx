@@ -1,6 +1,5 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
@@ -11,6 +10,9 @@ import recommendationService from '../../services/recommendationService';
 import IssueBookModal from '../borrowing/IssueBookModal';
 import InspectReturnModal from '../borrowing/InspectReturnModal';
 import BookReaderModal from '../books/BookReaderModal';
+import LibrarianReports from '../borrowing/LibrarianReports';
+import SealManagement from '../books/SealManagement';
+import api from '../../services/apiClient';
 import './LibrarianDashboard.css';
 
 const unwrap = (response) => {
@@ -51,7 +53,9 @@ const initialInspection = {
 
 export default function LibrarianDashboard() {
   const { user } = useAuth();
+  const navigate = useNavigate();
 
+  const [permissions, setPermissions] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -76,6 +80,34 @@ export default function LibrarianDashboard() {
   const [aiQuery, setAiQuery] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResponse, setAiResponse] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    api.get('/users/my-librarian-permissions/')
+      .then((res) => {
+        if (!mounted) return;
+        const data = res.data || {};
+        setPermissions(data);
+        if (!data.is_admin) {
+          if (data.has_external_dashboard && data.restrict_main_librarian) {
+            navigate(data.default_external_dashboard?.external_url || '/external-dashboard', {
+              replace: true,
+            });
+          } else if (data.has_assignment && !data.has_external_dashboard) {
+            navigate('/external-dashboard', { replace: true });
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [navigate]);
+
+  const hasResp = (key) => {
+    if (!permissions || !permissions.has_assignment) return true;
+    return Array.isArray(permissions.responsibilities) && permissions.responsibilities.includes(key);
+  };
 
   const loadDashboard = useCallback(async (quiet = false) => {
     if (quiet) {
@@ -192,13 +224,24 @@ export default function LibrarianDashboard() {
     (item) => item.status === 'ready_to_return'
   );
 
+  const publicBookCount = useMemo(() => books.filter((b) => b.access_type === 'public').length, [books]);
+  const privateBookCount = useMemo(() => books.filter((b) => b.access_type === 'private').length, [books]);
+  const shelvedBookCount = useMemo(() => books.filter((b) => Boolean(b.shelf)).length, [books]);
+
   const stats = [
     {
       label: 'Book titles',
       value: bookCount,
       icon: 'bi-book',
       tone: 'blue',
-      detail: `${inventory.copies} total copies`,
+      detail: `${publicBookCount} Public • ${privateBookCount} Private (${inventory.copies} copies)`,
+    },
+    {
+      label: 'Shelved & Organized',
+      value: shelvedBookCount,
+      icon: 'bi-bookshelf',
+      tone: 'teal',
+      detail: 'Assigned to Section/Shelf',
     },
     {
       label: 'Available copies',
@@ -377,6 +420,31 @@ export default function LibrarianDashboard() {
           </span>
           <i className="bi bi-arrow-up-right" />
         </Link>
+
+        {/* 👇 NEW: Sections & Shelves Setup 👇 */}
+        <Link to="/locations" className="lib-action">
+          <span className="lib-action-icon">
+            <i className="bi bi-geo-alt" />
+          </span>
+          <span>
+            <b>Sections & Shelves</b>
+            <small>Create sections, shelves and locations</small>
+          </span>
+          <i className="bi bi-arrow-up-right" />
+        </Link>
+
+        {/* 👇 NEW: Layout Analytics & Charts 👇 */}
+        <Link to="/shelves" className="lib-action">
+          <span className="lib-action-icon">
+            <i className="bi bi-bar-chart-steps" />
+          </span>
+          <span>
+            <b>Layout Analytics</b>
+            <small>View shelves charts and book distribution</small>
+          </span>
+          <i className="bi bi-arrow-up-right" />
+        </Link>
+        {/* 👆 END OF NEW CARDS 👆 */}
 
         <Link to="/borrowings/all" className="lib-action">
           <span className="lib-action-icon">
@@ -964,6 +1032,33 @@ export default function LibrarianDashboard() {
           isLibrarian={true}
           onBookUpdated={() => loadDashboard(true)}
         />
+      )}
+
+      {/* Librarian Reports & Monitoring */}
+      {hasResp('reports') && (
+        <section className="mt-4">
+          <div className="card shadow-sm">
+            <div className="card-header bg-light d-flex justify-content-between align-items-center">
+              <h5 className="mb-0 fw-bold">Circulation Reports &amp; Monitoring</h5>
+              {permissions?.role_name && (
+                <span className="badge bg-primary">{permissions.role_name}</span>
+              )}
+            </div>
+            <LibrarianReports />
+          </div>
+        </section>
+      )}
+
+      {/* University Seal Management */}
+      {hasResp('seal_management') && (
+        <section className="mt-4">
+          <div className="card shadow-sm">
+            <div className="card-header bg-light">
+              <h5 className="mb-0 fw-bold">University Seal Management</h5>
+            </div>
+            <SealManagement />
+          </div>
+        </section>
       )}
     </main>
   );

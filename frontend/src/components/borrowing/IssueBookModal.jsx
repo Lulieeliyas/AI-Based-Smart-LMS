@@ -67,6 +67,11 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
       return;
     }
 
+    if (selectedBook?.access_type === 'public') {
+      toast.error('Public open access books are for online reading only and cannot be borrowed.');
+      return;
+    }
+
     if (selectedBook && Number(selectedBook.available_copies ?? selectedBook.available_quantity ?? 0) <= 0) {
       toast.error('No copies available for this book in inventory.');
       return;
@@ -189,9 +194,10 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
                         <option value="" disabled>-- Select book --</option>
                         {filteredBooks.map((b) => {
                           const avail = Number(b.available_copies ?? b.available_quantity ?? 0);
+                          const isPublic = b.access_type === 'public';
                           return (
-                            <option key={b.id} value={b.id} disabled={avail <= 0}>
-                              {b.title} — {b.author} ({avail > 0 ? `${avail} avail` : 'OUT OF STOCK'})
+                            <option key={b.id} value={b.id} disabled={isPublic || avail <= 0}>
+                              {b.title} — {b.author} ({isPublic ? 'PUBLIC - READ ONLY' : (avail > 0 ? `${avail} avail` : 'OUT OF STOCK')})
                             </option>
                           );
                         })}

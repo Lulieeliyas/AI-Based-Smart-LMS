@@ -2,10 +2,49 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.db.models import Q
+from django.http import FileResponse, Http404, HttpResponseForbidden
+from django.views.static import serve as django_static_serve
 from rest_framework import permissions
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.views import TokenRefreshView
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
+
+
+def protected_book_media_serve(request, subpath):
+    """
+    Guard /media/books/... requests so private book PDFs cannot be accessed
+    anonymously and download-restricted books cannot be fetched directly by
+    unprivileged callers bypassing /api/books/books/<id>/read-pdf/.
+    """
+    rel_path = f"books/{subpath}".lstrip("/")
+    if rel_path.startswith("books/pdfs/") or rel_path.startswith("books/watermarked/"):
+        from apps.books.models import Book
+
+        book = Book.objects.filter(
+            Q(pdf_file=rel_path) | Q(watermarked_pdf=rel_path)
+        ).first()
+        if book:
+            user = getattr(request, "user", None)
+            if not user or not user.is_authenticated:
+                try:
+                    auth_res = JWTAuthentication().authenticate(request)
+                    if auth_res:
+                        user = auth_res[0]
+                except Exception:
+                    user = None
+
+            if book.is_private and (not user or not user.is_authenticated):
+                return HttpResponseForbidden("Authentication required to access private book files.")
+
+            is_staff = bool(
+                user and user.is_authenticated and getattr(user, "role", "") in ("librarian", "admin")
+            )
+            if not book.allow_download and not is_staff:
+                return HttpResponseForbidden("Direct file download is restricted for this book.")
+
+    return django_static_serve(request, rel_path, document_root=settings.MEDIA_ROOT)
 
 schema_view = get_schema_view(
     openapi.Info(
@@ -41,5 +80,8 @@ urlpatterns = [
 ]
 
 if settings.DEBUG:
+    urlpatterns += [
+        path('media/books/<path:subpath>', protected_book_media_serve, name='protected-book-media'),
+    ]
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

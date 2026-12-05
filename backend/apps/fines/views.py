@@ -1,4 +1,7 @@
-
+from rest_framework import generics, viewsets
+from .permissions import IsAdminRole
+from .models import PaymentMethod
+from .serializers import PaymentMethodSerializer
 from .models import (
     Fine,
     FineReport,
@@ -874,3 +877,24 @@ class FineManualPaymentView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class PaymentMethodListAPIView(generics.ListAPIView):
+    """
+    Read-only view for regular users to see active payment accounts.
+    """
+    serializer_class = PaymentMethodSerializer
+    permission_classes = [IsAuthenticated, IsFineUser]
+    pagination_class = None
+
+    def get_queryset(self):
+        return PaymentMethod.objects.filter(is_active=True).order_by("display_order", "name")
+
+
+class PaymentMethodAdminViewSet(viewsets.ModelViewSet):
+    """
+    Admin-only CRUD operations for payment methods.
+    """
+    queryset = PaymentMethod.objects.all().order_by("display_order", "name")
+    serializer_class = PaymentMethodSerializer
+    permission_classes = [IsAuthenticated, IsAdminRole]

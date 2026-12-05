@@ -70,6 +70,17 @@ const BorrowHistory = () => {
     setLoading(false);
   };
 
+  const handleRenew = async (id) => {
+    try {
+      await borrowingService.renewBorrowing(id);
+      toast.success('Book renewed successfully!');
+      fetchBorrowings();
+    } catch (err) {
+      console.error('Error renewing borrowing:', err);
+      toast.error(err.response?.data?.detail || err.response?.data?.error || 'Failed to renew book.');
+    }
+  };
+
   const handleReturnClick = (borrowing) => {
     setSelectedBorrowing(borrowing);
     setShowReturnModal(true);
@@ -87,8 +98,8 @@ const BorrowHistory = () => {
   const getFilteredBorrowings = () => {
     switch (filter) {
       case 'active':
-        return borrowings.filter(b => 
-          ['borrowed', 'issued', 'renewed', 'overdue', 'return_requested', 'awaiting_payment', 'ready_to_return'].includes(b.status)
+        return borrowings.filter(b =>
+          ['pending', 'borrowed', 'issued', 'renewed', 'overdue', 'return_requested', 'awaiting_payment', 'ready_to_return'].includes(b.status)
         );
       case 'returned':
         return borrowings.filter(b => b.status === 'returned');
@@ -134,7 +145,11 @@ const BorrowHistory = () => {
   };
 
   const canReturn = (borrowing) => {
-    return ['issued', 'overdue'].includes(borrowing.status);
+    return !['returned', 'rejected', 'cancelled', 'damaged', 'lost'].includes(borrowing.status);
+  };
+
+  const canRenew = (borrowing) => {
+    return ['issued', 'borrowed', 'overdue'].includes(borrowing.status);
   };
 
   if (loading) {
@@ -157,6 +172,8 @@ const BorrowHistory = () => {
       [
         'pending',
         'issued',
+        'borrowed',
+        'renewed',
         'overdue',
         'return_requested',
         'awaiting_payment',

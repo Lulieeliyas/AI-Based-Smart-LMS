@@ -24,6 +24,30 @@ from .views import (
     AuthorizedUserCSVUploadHistoryView,
     AuthorizedUserCSVDownloadView,
 )
+from .librarian_views import (
+    LibrarianRoleListCreateView,
+    LibrarianRoleDetailView,
+    LibrarianAssignmentListCreateView,
+    LibrarianAssignmentDetailView,
+    MyLibrarianPermissionsView,
+    CreateSubLibrarianView,
+)
+from .external_dashboard_views import (
+    AgendaItemDetailView,
+    AgendaItemListCreateView,
+    AssignableUsersView,
+    DashboardTaskDetailView,
+    DashboardTaskListCreateView,
+    ExternalDashboardDetailView,
+    ExternalDashboardListCreateView,
+    ExternalDashboardMemberDetailView,
+    ExternalDashboardMemberListCreateView,
+    ExternalDashboardRoleDetailView,
+    ExternalDashboardRoleListCreateView,
+    MyExternalDashboardsView,
+    SeatAllocationDetailView,
+    SeatAllocationListCreateView,
+)
 
 app_name = "users"
 
@@ -180,4 +204,32 @@ urlpatterns = [
         AuthorizedUserCSVDownloadView.as_view(),
         name="authorized-users-csv-download",
     ),
+
+    # --------------------------------------------------
+    # Librarian Role & Responsibility Management
+    # --------------------------------------------------
+    path("librarian-roles/", LibrarianRoleListCreateView.as_view(), name="librarian-role-list-create"),
+    path("librarian-roles/<int:pk>/", LibrarianRoleDetailView.as_view(), name="librarian-role-detail"),
+    path("librarian-assignments/", LibrarianAssignmentListCreateView.as_view(), name="librarian-assignment-list-create"),
+    path("librarian-assignments/<int:pk>/", LibrarianAssignmentDetailView.as_view(), name="librarian-assignment-detail"),
+    path("my-librarian-permissions/", MyLibrarianPermissionsView.as_view(), name="my-librarian-permissions"),
+    path("sub-librarians/", CreateSubLibrarianView.as_view(), name="create-sub-librarian"),
+
+    # --------------------------------------------------
+    # External Dashboards, Managers, Roles & User Restrictions
+    # --------------------------------------------------
+    path("my-external-dashboards/", MyExternalDashboardsView.as_view(), name="my-external-dashboards"),
+    path("external-dashboards/", ExternalDashboardListCreateView.as_view(), name="external-dashboard-list-create"),
+    path("external-dashboards/assignable-users/", AssignableUsersView.as_view(), name="external-dashboard-assignable-users"),
+    path("external-dashboards/<str:identifier>/", ExternalDashboardDetailView.as_view(), name="external-dashboard-detail"),
+    path("external-dashboards/<str:identifier>/roles/", ExternalDashboardRoleListCreateView.as_view(), name="external-dashboard-role-list-create"),
+    path("external-dashboards/<str:identifier>/roles/<int:role_id>/", ExternalDashboardRoleDetailView.as_view(), name="external-dashboard-role-detail"),
+    path("external-dashboards/<str:identifier>/members/", ExternalDashboardMemberListCreateView.as_view(), name="external-dashboard-member-list-create"),
+    path("external-dashboards/<str:identifier>/members/<int:member_id>/", ExternalDashboardMemberDetailView.as_view(), name="external-dashboard-member-detail"),
+    path("external-dashboards/<str:identifier>/agenda/", AgendaItemListCreateView.as_view(), name="external-dashboard-agenda-list-create"),
+    path("external-dashboards/<str:identifier>/agenda/<int:item_id>/", AgendaItemDetailView.as_view(), name="external-dashboard-agenda-detail"),
+    path("external-dashboards/<str:identifier>/seats/", SeatAllocationListCreateView.as_view(), name="external-dashboard-seat-list-create"),
+    path("external-dashboards/<str:identifier>/seats/<int:seat_id>/", SeatAllocationDetailView.as_view(), name="external-dashboard-seat-detail"),
+    path("external-dashboards/<str:identifier>/tasks/", DashboardTaskListCreateView.as_view(), name="external-dashboard-task-list-create"),
+    path("external-dashboards/<str:identifier>/tasks/<int:task_id>/", DashboardTaskDetailView.as_view(), name="external-dashboard-task-detail"),
 ]

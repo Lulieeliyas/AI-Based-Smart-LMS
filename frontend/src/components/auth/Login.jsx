@@ -1,237 +1,431 @@
+
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import apiClient from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
+import './Login.css';
 
-// ✅ Single source of truth: which dashboard each role lands on.
-// Always returns a valid path — never undefined.
 const getDashboardPathForRole = (role) => {
-  const normalized = String(role || '').toLowerCase().trim();
-
-  switch (normalized) {
+  switch (String(role || '').toLowerCase().trim()) {
     case 'admin':
     case 'administrator':
       return '/admin/dashboard';
+
     case 'librarian':
       return '/librarian/dashboard';
+
     case 'digital_officer':
     case 'digital_library_officer':
       return '/digital-officer/dashboard';
+
     case 'academic_staff':
       return '/staff/dashboard';
+
     case 'student':
       return '/student/dashboard';
-    case 'guest':
-      return '/public';
+
     default:
       return '/public';
-
   }
 };
 
 const Login = () => {
   const [formData, setFormData] = useState({
     username: '',
-    password: '',
+    password: ''
   });
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+
   const { login } = useAuth();
   const navigate = useNavigate();
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
-    if (error) setError('');
+    const { name, value } = e.target;
+
+    setFormData((previous) => ({
+      ...previous,
+      [name]: value
+    }));
+
+    setError('');
   };
 
-  const togglePasswordVisibility = () => {
-    setShowPassword(!showPassword);
-  };
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-const handleSubmit = async (e) => {
-  e.preventDefault();
-  setLoading(true);
-  setError('');
+    if (loading) return;
 
-  const result = await login(formData.username, formData.password);
+    setLoading(true);
+    setError('');
 
-  if (result.success) {
-    const target = getDashboardPathForRole(result.user?.role);
+    try {
+      const result = await login(
+        formData.username.trim(),
+        formData.password
+      );
 
-    toast.success(
-      `Welcome back, ${result.user?.first_name || result.user?.username || ''}!`
-    );
+      if (result?.success) {
+        const user = result.user;
 
-    navigate(target, { replace: true });
-  } else {
-    setError(result.error || 'Login failed. Please check your credentials.');
+        toast.success(
+          `Welcome back, ${user?.first_name || user?.username || 'User'}!`
+        );
 
-    if (result.requiresVerification) {
-      toast.info('Please verify your account to continue.');
-      setTimeout(() => {
-        navigate('/verify-email', { state: { email: result.email } });
-      }, 1500);
+        let targetPath = getDashboardPathForRole(user?.role);
+        if (user?.role !== 'admin') {
+          try {
+            const extRes = await apiClient.get('/users/my-external-dashboards/');
+            if (extRes.data?.has_external_dashboard && extRes.data?.default_external_dashboard?.external_url) {
+              targetPath = extRes.data.default_external_dashboard.external_url;
+            } else if (user?.role === 'librarian') {
+              const permRes = await apiClient.get('/users/my-librarian-permissions/');
+              if (permRes.data?.has_assignment) {
+                targetPath = '/external-dashboard';
+              }
+            }
+          } catch {
+            // fallback to default role dashboard
+          }
+        }
+        navigate(targetPath, {
+          replace: true
+        });
+
+        return;
+      }
+
+      const errorMessage =
+        result?.error || 'Invalid username or password.';
+
+      setError(errorMessage);
+
+      if (result?.requiresVerification) {
+        toast.info('Please verify your account.');
+
+        navigate('/verify-email', {
+          state: { email: result.email },
+          replace: true
+        });
+      }
+    } catch (err) {
+      console.error('Login error:', err);
+
+      setError(
+        'Unable to connect to the server. Please try again.'
+      );
+    } finally {
+      setLoading(false);
     }
-  }
-  setLoading(false);
-};
-
-  const showEyeIcon = formData.password.length > 0;
+  };
 
   return (
-    <div className="row justify-content-center mt-5">
-      <div className="col-md-6 col-lg-5">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="card shadow-lg border-0 rounded-4"
-        >
-          <div className="card-body p-5">
-            <motion.div
-              className="text-center mb-4"
-              initial={{ scale: 0.9 }}
-              animate={{ scale: 1 }}
-              transition={{ duration: 0.3 }}
-            >
-              <h1 className="display-6 fw-bold text-primary">📚 AI-Based LMS</h1>
-              <p className="text-muted">Welcome back! Please login to continue.</p>
-            </motion.div>
+    <main className="mau-login">
 
+      <div className="mau-login-layout">
+
+        {/* =====================================
+            LEFT SECTION: UNIVERSITY BRANDING
+        ====================================== */}
+
+        <section className="mau-hero">
+
+          {/* Background elements */}
+          <div className="mau-campus-image" />
+          <div className="mau-hero-overlay" />
+
+          <div className="mau-floating-circle circle-one" />
+          <div className="mau-floating-circle circle-two" />
+
+          {/* Brand header */}
+          <header className="mau-brand">
+
+            <Link to="/public" className="mau-brand-logo">
+
+              <div className="mau-brand-icon">
+                <i className="bi bi-book-half" />
+              </div>
+
+              <div className="mau-brand-text">
+                <h1>
+                  AI Based <span>Smart Library Management System</span>
+                </h1>
+
+                <p>AI-POWERED LIBRARY MANAGEMENT</p>
+              </div>
+
+            </Link>
+
+            <div className="mau-slogan">
+              <span>Read Today...</span>
+              <span>Lead Tomorrow!</span>
+              <div />
+            </div>
+
+          </header>
+
+          {/* Hero content */}
+          <div className="mau-hero-content">
+
+            <div className="mau-hero-label">
+              <span />
+              INTELLIGENT ACADEMIC EXPERIENCE
+            </div>
+
+            <h2>
+              Discover Knowledge,
+              <br />
+              Explore the Future
+              <br />
+              <span>of Learning.</span>
+            </h2>
+
+            <p className="mau-hero-description">
+              Your gateway to intelligent academic resources,
+              personalized recommendations, and limitless learning
+              opportunities.
+            </p>
+
+            {/* Features */}
+            <div className="mau-features">
+
+              <div className="mau-feature">
+                <div className="mau-feature-icon">
+                  <i className="bi bi-cpu" />
+                </div>
+                <span>AI-Powered Book Recommendations</span>
+              </div>
+
+              <div className="mau-feature">
+                <div className="mau-feature-icon">
+                  <i className="bi bi-book" />
+                </div>
+                <span>Extensive Digital & Physical Catalog</span>
+              </div>
+
+              <div className="mau-feature">
+                <div className="mau-feature-icon">
+                  <i className="bi bi-search" />
+                </div>
+                <span>Intelligent Search & Discovery</span>
+              </div>
+
+              <div className="mau-feature">
+                <div className="mau-feature-icon">
+                  <i className="bi bi-laptop" />
+                </div>
+                <span>Read Open Access Books Online</span>
+              </div>
+
+            </div>
+
+          </div>
+
+          {/* Hero footer */}
+          <div className="mau-hero-footer">
+            <span>AI BASED SMART LMS</span>
+            <span className="mau-footer-line"/>
+            <span>SMARTER LEARNING. BETTER FUTURE.</span>
+          </div>
+
+        </section>
+
+        {/* =====================================
+            RIGHT SECTION: LOGIN FORM
+        ====================================== */}
+
+        <section className="mau-form-section">
+
+          <div className="mau-top-decoration" />
+
+          <Link to="/public" className="mau-back-link">
+            <i className="bi bi-arrow-left" />
+            Back to Library
+          </Link>
+
+          <motion.div
+            className="mau-login-card"
+            initial={{ opacity: 0, y: 25 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6 }}
+          >
+
+            {/* User icon */}
+            <div className="mau-user-avatar">
+              <i className="bi bi-person-fill" />
+            </div>
+
+            {/* Heading */}
+            <div className="mau-form-heading">
+              <h2>Welcome Back!</h2>
+              <p>Sign in to continue to your library portal</p>
+            </div>
+
+            {/* Error message */}
             <AnimatePresence>
               {error && (
                 <motion.div
-                  initial={{ opacity: 0, x: -20, height: 0 }}
-                  animate={{ opacity: 1, x: 0, height: 'auto' }}
-                  exit={{ opacity: 0, x: 20, height: 0 }}
-                  transition={{ duration: 0.3 }}
-                  className="alert alert-danger alert-dismissible fade show"
+                  className="mau-error"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
                   role="alert"
                 >
-                  <i className="bi bi-exclamation-triangle-fill me-2"></i>
-                  {error}
-                  <button
-                    type="button"
-                    className="btn-close"
-                    onClick={() => setError('')}
-                  ></button>
+                  <i className="bi bi-exclamation-circle-fill" />
+                  <span>{error}</span>
                 </motion.div>
               )}
             </AnimatePresence>
 
+            {/* Login form */}
             <form onSubmit={handleSubmit}>
-              <div className="mb-3">
-                <label htmlFor="username" className="form-label fw-semibold">
-                  Username
-                </label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light">
-                    <i className="bi bi-person"></i>
-                  </span>
-                  <input
-                    type="text"
-                    className="form-control form-control-lg"
-                    id="username"
-                    name="username"
-                    value={formData.username}
-                    onChange={handleChange}
-                    required
-                    placeholder="Enter your username"
-                    autoFocus
-                  />
-                </div>
-              </div>
 
-              <div className="mb-3">
-                <label htmlFor="password" className="form-label fw-semibold">
-                  Password
-                </label>
-                <div className="input-group">
-                  <span className="input-group-text bg-light">
-                    <i className="bi bi-lock"></i>
-                  </span>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    className="form-control form-control-lg"
-                    id="password"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    required
-                    placeholder="Enter your password"
-                  />
-                  <AnimatePresence>
-                    {showEyeIcon && (
-                      <motion.button
-                        type="button"
-                        className="btn btn-outline-secondary"
-                        onClick={togglePasswordVisibility}
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.8 }}
-                      >
-                        <i
-                          className={`bi bi-${showPassword ? 'eye-slash' : 'eye'}`}
-                        ></i>
-                      </motion.button>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </div>
+              {/* Username */}
+              <div className="mau-input-group">
 
-              <motion.div
-                className="d-grid mt-4"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-lg"
+                <div className="mau-input-icon">
+                  <i className="bi bi-person-fill" />
+                </div>
+
+                <input
+                  type="text"
+                  name="username"
+                  value={formData.username}
+                  onChange={handleChange}
+                  placeholder="Username or Email"
+                  autoComplete="username"
+                  aria-label="Username or Email"
+                  required
                   disabled={loading}
+                />
+
+              </div>
+
+              {/* Password */}
+              <div className="mau-input-group">
+
+                <div className="mau-input-icon">
+                  <i className="bi bi-lock-fill" />
+                </div>
+
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  placeholder="Password"
+                  autoComplete="current-password"
+                  aria-label="Password"
+                  required
+                  disabled={loading}
+                />
+
+                <button
+                  type="button"
+                  className="mau-password-toggle"
+                  onClick={() => setShowPassword((previous) => !previous)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  {loading ? (
-                    <>
-                      <span className="spinner-border spinner-border-sm me-2"></span>
-                      Logging in...
-                    </>
-                  ) : (
-                    <>
-                      <i className="bi bi-box-arrow-in-right me-2"></i>
-                      Login
-                    </>
-                  )}
+                  <i
+                    className={`bi ${
+                      showPassword ? 'bi-eye-slash' : 'bi-eye'
+                    }`}
+                  />
                 </button>
-              </motion.div>
+
+              </div>
+
+              {/* Remember me and forgot password */}
+              <div className="mau-form-options">
+
+                <label className="mau-remember">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                  />
+
+                  <span className="mau-checkmark" />
+
+                  Remember Me
+                </label>
+
+                <Link to="/forgot-password">
+                  Forgot Password?
+                </Link>
+
+              </div>
+
+              {/* Sign in */}
+              <button
+                type="submit"
+                className="mau-signin-button"
+                disabled={loading}
+              >
+
+                {loading ? (
+                  <>
+                    <span className="mau-spinner" />
+                    Signing In...
+                  </>
+                ) : (
+                  <>
+                    <i className="bi bi-box-arrow-in-right" />
+                    Sign In
+                  </>
+                )}
+
+              </button>
+
             </form>
 
-            <div className="text-center mt-4">
-              <p className="text-muted">
-                Don't have an account?
-                <Link to="/register" className="fw-semibold text-primary ms-1">
-                  Register here
-                </Link>
-              </p>
+            {/* Divider */}
+            <div className="mau-or-divider">
+              <span />
+              <b>OR</b>
+              <span />
             </div>
 
-            <div className="text-center mt-2">
-              <small>
-                <Link
-                  to="/forgot-password"
-                  className="text-muted text-decoration-none"
-                >
-                  Forgot password?
-                </Link>
-              </small>
+            {/* Registration */}
+            <div className="mau-register-section">
+
+              <h3>New to The Smart Library?</h3>
+
+              <p>Create an account to access library resources.</p>
+
+              <Link to="/register" className="mau-register-button">
+                <i className="bi bi-person-plus-fill" />
+                Create Your Account
+              </Link>
+
             </div>
-          </div>
-        </motion.div>
+
+            {/* Security */}
+            <div className="mau-security">
+              <i className="bi bi-shield-lock-fill" />
+              <span>Secure & Encrypted Login</span>
+            </div>
+
+          </motion.div>
+
+          {/* Footer */}
+          <footer className="mau-login-footer">
+            <span>
+              AI Based Smart Library Management System
+            </span>
+
+            
+          </footer>
+
+        </section>
+
       </div>
-    </div>
+    </main>
   );
 };
 

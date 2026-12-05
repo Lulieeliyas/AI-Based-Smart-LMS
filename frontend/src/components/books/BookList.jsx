@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Recommendations from '../recommendations/Recommendations';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
+import apiClient from '../../services/apiClient';
 import recommendationService from '../../services/recommendationService';
 import BookReaderModal from './BookReaderModal';
 
@@ -11,7 +12,12 @@ const BookList = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
+  const [section, setSection] = useState('');
+  const [shelf, setShelf] = useState('');
+  const [accessType, setAccessType] = useState('');
   const [categories, setCategories] = useState([]);
+  const [sections, setSections] = useState([]);
+  const [shelves, setShelves] = useState([]);
   const [pagination, setPagination] = useState({});
   const [currentPage, setCurrentPage] = useState(1);
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
@@ -25,6 +31,9 @@ const BookList = () => {
         page: currentPage,
         ...(search && { search }),
         ...(category && { category }),
+        ...(section && { section }),
+        ...(shelf && { shelf }),
+        ...(accessType && { access_type: accessType }),
       };
 
       const response = await bookService.getBooks(params);
@@ -62,18 +71,29 @@ const BookList = () => {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, search, category]);
+  }, [currentPage, search, category, section, shelf, accessType]);
 
   const fetchCategories = async () => {
     try {
-      const response = await bookService.getCategories();
-      const data = response.data?.results || response.data || [];
+      const [catRes, secRes, shelfRes] = await Promise.all([
+        bookService.getCategories(),
+        apiClient.get('/books/sections/'),
+        apiClient.get('/books/shelves/'),
+      ]);
+      const data = catRes.data?.results || catRes.data || [];
       setCategories(Array.isArray(data) ? data : []);
+      setSections(secRes.data?.results || secRes.data || []);
+      setShelves(shelfRes.data?.results || shelfRes.data || []);
     } catch (error) {
-      console.warn('Categories unavailable:', error);
+      console.warn('Categories/locations unavailable:', error);
       setCategories([]);
     }
   };
+
+  const filteredShelves = useMemo(() => {
+    if (!section) return shelves;
+    return shelves.filter((s) => String(s.section) === String(section));
+  }, [shelves, section]);
 
   useEffect(() => {
     fetchBooks();
@@ -92,6 +112,9 @@ const BookList = () => {
   const clearFilters = () => {
     setSearch('');
     setCategory('');
+    setSection('');
+    setShelf('');
+    setAccessType('');
     setAvailabilityFilter('all');
     setCurrentPage(1);
   };
@@ -134,8 +157,8 @@ const BookList = () => {
       <div className="card shadow-sm mb-4">
         <div className="card-body">
           <form onSubmit={handleSearch}>
-            <div className="row g-3">
-              <div className="col-md-5">
+            <div className="row g-2">
+              <div className="col-md-3">
                 <div className="input-group">
                   <span className="input-group-text">
                     <i className="bi bi-search"></i>
@@ -143,18 +166,18 @@ const BookList = () => {
                   <input
                     type="text"
                     className="form-control"
-                    placeholder="Search by title, author, ISBN..."
+                    placeholder="Title, author, ISBN..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </div>
               </div>
 
-              <div className="col-md-3">
+              <div className="col-md-2">
                 <select
                   className="form-select"
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  onChange={(e) => { setCategory(e.target.value); setCurrentPage(1); }}
                 >
                   <option value="">All Categories</option>
                   {categories.map((cat) => (
@@ -168,33 +191,79 @@ const BookList = () => {
               <div className="col-md-2">
                 <select
                   className="form-select"
-                  value={availabilityFilter}
-                  onChange={(e) => setAvailabilityFilter(e.target.value)}
+                  value={section}
+                  onChange={(e) => {
+                    setSection(e.target.value);
+                    setShelf('');
+                    setCurrentPage(1);
+                  }}
                 >
-                  <option value="all">All</option>
-                  <option value="available">Available Only</option>
+                  <option value="">All Sections</option>
+                  {sections.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div className="col-md-2">
-                <button type="submit" className="btn btn-primary w-100">
-                  Search
+                <select
+                  className="form-select"
+                  value={shelf}
+                  onChange={(e) => { setShelf(e.target.value); setCurrentPage(1); }}
+                >
+                  <option value="">All Shelves</option>
+                  {filteredShelves.map((sh) => (
+                    <option key={sh.id} value={sh.id}>
+                      {sh.shelf_number} {sh.label ? `(${sh.label})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-md-2">
+                <select
+                  className="form-select"
+                  value={accessType}
+                  onChange={(e) => { setAccessType(e.target.value); setCurrentPage(1); }}
+                >
+                  <option value="">All Access</option>
+                  <option value="public">Public (Open)</option>
+                  <option value="private">Private (Members)</option>
+                </select>
+              </div>
+
+              <div className="col-md-1">
+                <button type="submit" className="btn btn-primary w-100" title="Search">
+                  <i className="bi bi-search"></i>
                 </button>
               </div>
             </div>
-          </form>
-
-          {(search || category || availabilityFilter !== 'all') && (
-            <div className="mt-3">
-              <button
-                className="btn btn-sm btn-outline-secondary"
-                onClick={clearFilters}
-              >
-                <i className="bi bi-x-circle me-1"></i>
-                Clear Filters
-              </button>
+            <div className="d-flex align-items-center justify-content-between mt-2 flex-wrap gap-2">
+              <div className="d-flex align-items-center gap-2">
+                <select
+                  className="form-select form-select-sm"
+                  style={{ width: 'auto' }}
+                  value={availabilityFilter}
+                  onChange={(e) => setAvailabilityFilter(e.target.value)}
+                >
+                  <option value="all">All Availability</option>
+                  <option value="available">Available Only</option>
+                </select>
+              </div>
+              {(search || category || section || shelf || accessType || availabilityFilter !== 'all') && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary"
+                  onClick={clearFilters}
+                >
+                  <i className="bi bi-x-circle me-1"></i>
+                  Clear Filters
+                </button>
+              )}
             </div>
-          )}
+          </form>
         </div>
       </div>
 
@@ -255,6 +324,15 @@ const BookList = () => {
                       <span className="badge bg-secondary me-1">
                         {book.category_name}
                       </span>
+                      {book.access_type === 'public' ? (
+                        <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle me-1">
+                          🌐 Public
+                        </span>
+                      ) : (
+                        <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle me-1">
+                          🔒 Private
+                        </span>
+                      )}
                       <span
                         className={`badge bg-${
                           book.is_available ? 'success' : 'danger'
@@ -263,6 +341,15 @@ const BookList = () => {
                         {book.is_available ? 'Available' : 'Unavailable'}
                       </span>
                     </div>
+
+                    {book.shelf_details && (
+                      <div className="mb-2">
+                        <small className="badge bg-info bg-opacity-10 text-dark border border-info-subtle">
+                          <i className="bi bi-bookshelf me-1"></i>
+                          {book.shelf_details.section_name} • {book.shelf_details.shelf_number}
+                        </small>
+                      </div>
+                    )}
 
                     {book.average_rating && (
                       <div className="mb-2">

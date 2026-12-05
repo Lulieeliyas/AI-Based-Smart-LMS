@@ -686,11 +686,13 @@ class ReportService:
                 fontSize=10,
                 textColor=colors.grey
             )
+            generated_str = timezone.now().strftime('%Y-%m-%d %H:%M:%S')
             story.append(
                 Paragraph(
-                    f"Generated: {
-                        timezone.now().strftime('%Y-%m-%d %H:%M:%S')}",
-                    date_style))
+                    f"Generated: {generated_str}",
+                    date_style,
+                )
+            )
             story.append(Spacer(1, 20))
 
             # Format data for table

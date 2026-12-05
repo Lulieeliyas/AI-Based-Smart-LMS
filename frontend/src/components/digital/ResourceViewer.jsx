@@ -127,6 +127,28 @@ function AttractivePdfViewer({
   hasNext,
 }) {
   const [zoom, setZoom] = useState(100);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    try {
+      if (next && containerRef.current?.requestFullscreen) {
+        await containerRef.current.requestFullscreen();
+      } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // CSS fullscreen fallback for iOS/mobile
+    }
+  };
 
   const zoomIn = () => setZoom((z) => Math.min(z + 15, 200));
   const zoomOut = () => setZoom((z) => Math.max(z - 15, 60));
@@ -135,7 +157,15 @@ function AttractivePdfViewer({
   const frameSrc = `${url}#toolbar=1&navpanes=1&zoom=${zoom}`;
 
   return (
-    <div className="rv-pdf-container">
+    <div
+      ref={containerRef}
+      className="rv-pdf-container"
+      style={
+        isFullscreen
+          ? { position: "fixed", inset: 0, width: "100vw", height: "100dvh", zIndex: 1080 }
+          : undefined
+      }
+    >
       {/* Top Toolbar */}
       <div className="rv-pdf-toolbar">
         {/* Navigation if available */}
@@ -193,7 +223,7 @@ function AttractivePdfViewer({
           </button>
         </div>
 
-        {/* Action Controls — use the backend URL for download/pop-out */}
+        {/* Action Controls — stay inside dashboard */}
         <div className="rv-pdf-tools-group">
           <a
             href={downloadUrl || url}
@@ -203,15 +233,14 @@ function AttractivePdfViewer({
           >
             ⇩ Download
           </a>
-          <a
-            href={downloadUrl || url}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={toggleFullscreen}
             className="rv-btn"
-            title="Open in a dedicated browser tab"
+            title={isFullscreen ? "Exit Full Screen" : "Expand to Full Screen"}
           >
-            ↗ Pop-out
-          </a>
+            {isFullscreen ? "✕ Exit Full" : "⛶ Full Screen"}
+          </button>
         </div>
       </div>
 

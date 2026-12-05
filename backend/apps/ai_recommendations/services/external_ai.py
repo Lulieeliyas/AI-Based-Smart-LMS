@@ -1,13 +1,13 @@
+
 import os
 import json
 import logging
 import urllib.request
 from urllib.parse import urlparse
 from typing import Optional
+from core.ai_services import gemini_client, GEMINI_MODEL
 
 logger = logging.getLogger(__name__)
-
-GEMINI_API_HOST = "generativelanguage.googleapis.com"
 
 
 def _validate_http_url(url: str, allowed_host: Optional[str] = None) -> None:
@@ -28,27 +28,37 @@ def generate_grounded_explanation(
     """
     Generate an enriched, grounded explanation for why a book is recommended.
 
-    Supported AI Backends (in priority order):
-    1. Local Ollama (llama3.2 or custom model).
-    2. Google Gemini API (if GEMINI_API_KEY is configured).
+    Priority:
+    1. Local Ollama
+    2. Google Gemini
+
+    Returns None if both AI services fail.
     """
-    ollama_host = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+    ollama_host = os.getenv(
+        "OLLAMA_HOST",
+        "http://127.0.0.1:11434"
+    ).rstrip("/")
     ollama_model = os.getenv("OLLAMA_MODEL", "llama3.2")
+
+    prompt = (
+        f"In 1 short sentence (under 18 words), explain why a reader interested in "
+        f"'{user_context}' should read '{book_title}' by {book_author} "
+        f"({book_category}). Directly state the reason without quotation marks."
+    )
 
     try:
         ollama_url = f"{ollama_host}/api/generate"
         _validate_http_url(ollama_url)
-        prompt = (
-            f"In 1 short sentence (under 18 words), explain why a reader interested in "
-            f"'{user_context}' should read '{book_title}' by {book_author} ({book_category}). "
-            f"Directly state the reason without quotation marks or conversational preamble."
-        )
         payload = {
             "model": ollama_model,
             "prompt": prompt,
             "stream": False,
-            "options": {"temperature": 0.2, "num_predict": 40},
+            "options": {
+                "temperature": 0.2,
+                "num_predict": 40,
+            },
         }
+
         req = urllib.request.Request(
             ollama_url,
             data=json.dumps(payload).encode("utf-8"),
@@ -58,40 +68,30 @@ def generate_grounded_explanation(
         with urllib.request.urlopen(req, timeout=3.5) as resp:  # nosec B310
             data = json.loads(resp.read().decode("utf-8"))
             text = (data.get("response") or "").strip().strip('"')
+
             if text:
                 return text
     except Exception as exc:
         logger.debug("Local Ollama explanation unavailable: %s", exc)
 
-    gemini_key = os.getenv("GEMINI_API_KEY")
-    if gemini_key:
+    # 2. Try Google Gemini using the configured SDK
+    if gemini_client:
         try:
-            url = (
-                "https://generativelanguage.googleapis.com/"
-                "v1beta/models/gemini-1.5-flash:generateContent"
-                f"?key={gemini_key}"
+            gemini_prompt = (
+                f"In 1 short sentence (under 15 words), explain why a reader "
+                f"interested in '{user_context}' should read '{book_title}' "
+                f"by {book_author} ({book_category})."
             )
-            _validate_http_url(url, allowed_host=GEMINI_API_HOST)
-            prompt = (
-                f"In 1 short sentence (under 15 words), explain why a reader interested in "
-                f"'{user_context}' should read '{book_title}' by {book_author} ({book_category})."
+
+            response = gemini_client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=gemini_prompt,
             )
-            payload = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 40},
-            }
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=3.0) as resp:  # nosec B310
-                data = json.loads(resp.read().decode("utf-8"))
-                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                if text:
-                    return text
+            explanation = (response.text or "").strip()
+
+            if explanation:
+                return explanation
         except Exception as exc:
-            logger.debug("External Gemini explanation unavailable: %s", exc)
+            logger.warning("Gemini explanation error: %s", exc)
 
     return None

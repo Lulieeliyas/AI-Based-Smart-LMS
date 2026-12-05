@@ -1,24 +1,24 @@
 {
   "version": "2.0.0",
-  "trained_at": "2026-11-13T07:50:18.023287+00:00",
-  "training_duration_seconds": 0.06,
-  "catalog_size": 15,
+  "trained_at": "2026-12-03T07:59:37.934971+00:00",
+  "training_duration_seconds": 0.18,
+  "catalog_size": 26,
   "ratings_count": 24,
-  "borrows_count": 26,
-  "interactions_count": 132,
+  "borrows_count": 28,
+  "interactions_count": 251,
   "content_model": {
     "vectorizer_max_features": 5000,
     "ngram_range": [
       1,
       2
     ],
-    "num_books_indexed": 15,
-    "vocabulary_size": 580
+    "num_books_indexed": 26,
+    "vocabulary_size": 650
   },
   "collaborative_model": {
-    "num_users": 8,
-    "num_books": 15,
-    "num_interactions": 40
+    "num_users": 9,
+    "num_books": 19,
+    "num_interactions": 59
   },
   "weights": {
     "content_weight": 0.4,

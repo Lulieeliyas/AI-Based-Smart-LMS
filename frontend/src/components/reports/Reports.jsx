@@ -1,7 +1,21 @@
-
+// src/components/reports/Reports.jsx
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
-
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import borrowingService from '../../services/borrowingService';
 import bookService from '../../services/bookService';
 import userService from '../../services/userService';
@@ -26,6 +40,8 @@ const CATEGORY_LABELS = {
   technical: 'Technical Issue',
   other: 'Other',
 };
+
+const COLORS = ['#3975c6', '#26966a', '#d6535d', '#c98532', '#8064bd'];
 
 const getList = (response) => {
   const data = response?.data;
@@ -63,17 +79,16 @@ const Reports = () => {
   const [adminNotes, setAdminNotes] = useState({});
   const [exportFormats, setExportFormats] = useState({});
 
-  // Existing analytics state
   const [loading, setLoading] = useState(true);
   const [borrowStats, setBorrowStats] = useState(null);
   const [userStats, setUserStats] = useState(null);
   const [topBooks, setTopBooks] = useState([]);
   const [overdueList, setOverdueList] = useState([]);
   const [activeBorrowings, setActiveBorrowings] = useState([]);
+  const [usersList, setUsersList] = useState([]);
 
   const fetchSubmissions = useCallback(async () => {
     setWorkflowLoading(true);
-
     try {
       const response = await reportService.listSubmissions();
       setSubmissions(getList(response));
@@ -86,44 +101,45 @@ const Reports = () => {
 
   const fetchAnalytics = useCallback(async () => {
     setLoading(true);
-
-    const [bs, us, books, overdue, active] = await Promise.allSettled([
+    const [bs, us, books, overdue, active, users] = await Promise.allSettled([
       borrowingService.getBorrowingStatistics(),
       userService.getUserStatistics(),
       bookService.getBooks({ ordering: '-borrow_count', page: 1 }),
       borrowingService.getOverdueBorrowings(),
       borrowingService.getActiveBorrowings(),
+      userService.getUsers(),
     ]);
 
     if (bs.status === 'fulfilled') setBorrowStats(bs.value.data);
     if (us.status === 'fulfilled') setUserStats(us.value.data);
-
     if (books.status === 'fulfilled') {
-      const data = books.value.data;
-      setTopBooks((data?.results || data || []).slice(0, 10));
+      setTopBooks(getList(books.value).slice(0, 10));
     }
-
     if (overdue.status === 'fulfilled') {
       setOverdueList(getList(overdue.value));
     }
-
     if (active.status === 'fulfilled') {
-      setActiveBorrowings(getList(active.value));
+      setActiveBorrowings(getList(active.value).slice(0, 10));
     }
-
+    if (users.status === 'fulfilled') {
+      setUsersList(getList(users.value));
+    }
     setLoading(false);
   }, []);
 
   useEffect(() => {
     if (user) {
       fetchSubmissions();
-      if (isStaff) fetchAnalytics();
+      if (isStaff) {
+        fetchAnalytics();
+      } else {
+        setLoading(false);
+      }
     }
   }, [user, isStaff, fetchSubmissions, fetchAnalytics]);
 
   const handleFormChange = (event) => {
     const { name, value, files } = event.target;
-
     setForm((previous) => ({
       ...previous,
       [name]: name === 'attachment' ? files?.[0] || null : value,
@@ -132,26 +148,22 @@ const Reports = () => {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-
     if (!form.title.trim() || !form.description.trim()) {
       toast.error('Please provide a report title and description.');
       return;
     }
 
     setSaving(true);
-
     try {
       const payload = new FormData();
       payload.append('title', form.title.trim());
       payload.append('category', form.category);
       payload.append('description', form.description.trim());
-
       if (form.attachment) {
         payload.append('attachment', form.attachment);
       }
 
       await reportService.createSubmission(payload);
-
       toast.success('Your report was submitted to the librarian.');
 
       setForm({
@@ -160,7 +172,6 @@ const Reports = () => {
         description: '',
         attachment: null,
       });
-
       event.target.reset();
       await fetchSubmissions();
     } catch (error) {
@@ -172,13 +183,11 @@ const Reports = () => {
 
   const handleReview = async (submission) => {
     setSaving(true);
-
     try {
       await reportService.reviewSubmission(submission.id, {
         status: 'reviewed',
         librarian_notes: reviewNotes[submission.id] ?? submission.librarian_notes ?? '',
       });
-
       toast.success('Report reviewed successfully.');
       await fetchSubmissions();
     } catch (error) {
@@ -190,12 +199,9 @@ const Reports = () => {
 
   const handleExport = async (submission) => {
     setSaving(true);
-
     try {
       const format = exportFormats[submission.id] || 'pdf';
-
       await reportService.exportSubmission(submission.id, format);
-
       toast.success(`Report exported as ${format.toUpperCase()}.`);
       await fetchSubmissions();
     } catch (error) {
@@ -211,7 +217,6 @@ const Reports = () => {
     }
 
     setSaving(true);
-
     try {
       await reportService.forwardSubmission(submission.id);
       toast.success('Report forwarded to the administrator.');
@@ -225,12 +230,10 @@ const Reports = () => {
 
   const handleReceive = async (submission) => {
     setSaving(true);
-
     try {
       await reportService.receiveSubmission(submission.id, {
         admin_notes: adminNotes[submission.id] ?? submission.admin_notes ?? '',
       });
-
       toast.success('Report marked as received.');
       await fetchSubmissions();
     } catch (error) {
@@ -253,7 +256,6 @@ const Reports = () => {
 
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
-
       const extension =
         fileType === 'attachment'
           ? submission.attachment_url?.split('.').pop()?.split('?')[0]
@@ -264,7 +266,6 @@ const Reports = () => {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-
       URL.revokeObjectURL(url);
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -298,12 +299,12 @@ const Reports = () => {
         item.book_details?.title || item.book?.title || 'N/A',
         item.student_name || item.staff_name || item.user?.username || 'N/A',
         item.student_id || item.staff_id || '—',
-        item.borrow_date
-          ? new Date(item.borrow_date).toLocaleDateString()
+        item.issue_date || item.borrow_date
+          ? new Date(item.issue_date || item.borrow_date).toLocaleDateString()
           : '',
         dueDate.toLocaleDateString(),
         daysOverdue,
-        item.fine_amount || 0,
+        item.fine_amount ?? item.fine ?? 0,
       ];
     });
 
@@ -747,188 +748,283 @@ const Reports = () => {
   const renderAnalytics = () => {
     if (loading) {
       return (
-        <div className="text-center mt-5">
-          <div className="spinner-border text-primary" role="status" />
+        <div className="text-center mt-5 py-5">
+          <div className="spinner-border text-primary" style={{ width: '3rem', height: '3rem' }} role="status" />
+          <p className="mt-3 text-muted fw-bold">Generating Analytics...</p>
         </div>
       );
     }
 
+    const pieData = borrowStats ? [
+      { name: 'Active', value: borrowStats.active_borrowings || 0 },
+      { name: 'Returned', value: borrowStats.returned_borrowings || 0 },
+      { name: 'Overdue', value: borrowStats.overdue_borrowings || 0 },
+    ] : [];
+
+    const barData = topBooks.map((b) => ({
+      name: (b.title || '').length > 15 ? `${b.title.substring(0, 15)}...` : (b.title || 'Book'),
+      borrows: b.borrow_count || 0,
+    }));
+
+    const userRoleData = userStats?.roles_distribution
+      ? Object.keys(userStats.roles_distribution).map((userRole) => ({
+          name: userRole.replace('_', ' ').toUpperCase(),
+          users: userStats.roles_distribution[userRole],
+        }))
+      : [];
+
     return (
       <>
-        <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3 bg-white p-4 shadow-sm rounded-4">
           <div>
-            <h2 className="mb-1">Reports & Analytics</h2>
+            <h2 className="mb-1 fw-bold text-dark">
+              <i className="bi bi-graph-up-arrow me-2 text-primary" />
+              Reports & Analytics
+            </h2>
             <p className="text-muted mb-0">
-              Library usage statistics and trends
+              Comprehensive overview of library usage, users, and inventory.
             </p>
           </div>
-          <button className="btn btn-outline-primary" onClick={handleExportCSV}>
-            <i className="bi bi-download me-1" />
-            Export Overdue CSV
+          <button className="btn btn-primary px-4 py-2 rounded-3 shadow-sm" onClick={handleExportCSV}>
+            <i className="bi bi-download me-2" /> Export Overdue CSV
           </button>
         </div>
 
-        <h5 className="mb-3">Borrowing Statistics</h5>
-
-        {borrowStats && (
-          <div className="row g-3 mb-4">
-            {[
-              ['Total Borrowings', borrowStats.total_borrowings, 'primary'],
-              ['Active', borrowStats.active_borrowings, 'success'],
-              ['Overdue', borrowStats.overdue_borrowings, 'danger'],
-              ['Returned', borrowStats.returned_borrowings, 'info'],
-            ].map(([label, value, color]) => (
-              <div className="col-md-3 col-6" key={label}>
-                <div className={`card bg-${color} text-white text-center py-3`}>
-                  <h3>{value ?? 0}</h3>
-                  <small>{label}</small>
-                </div>
-              </div>
-            ))}
-
-            <div className="col-md-4 col-6">
-              <div className="card text-center py-2">
-                <h5>{borrowStats.student_borrowings ?? 0}</h5>
-                <small className="text-muted">Student Borrowings</small>
-              </div>
-            </div>
-
-            <div className="col-md-4 col-6">
-              <div className="card text-center py-2">
-                <h5>{borrowStats.staff_borrowings ?? 0}</h5>
-                <small className="text-muted">Staff Borrowings</small>
-              </div>
-            </div>
-
-            <div className="col-md-4 col-12">
-              <div className="card text-center py-2">
-                <h5>{borrowStats.recent_borrowings ?? 0}</h5>
-                <small className="text-muted">Last 30 Days</small>
-              </div>
+        {/* TOP SUMMARY CARDS */}
+        <div className="row g-4 mb-4">
+          <div className="col-md-3 col-sm-6">
+            <div className="card border-0 shadow-sm rounded-4 h-100 bg-primary text-white p-3 position-relative overflow-hidden">
+              <i className="bi bi-book position-absolute" style={{ right: '-10px', bottom: '-20px', fontSize: '6rem', opacity: 0.1 }} />
+              <small className="text-white-50 fw-bold text-uppercase">Active Borrowings</small>
+              <h1 className="fw-bold mb-0 mt-2">{borrowStats?.active_borrowings ?? 0}</h1>
+              <small className="mt-2"><i className="bi bi-arrow-up-right me-1" />Currently Issued</small>
             </div>
           </div>
-        )}
-
-        <h5 className="mb-3">User Statistics</h5>
-
-        {userStats && (
-          <div className="row g-3 mb-4">
-            {[
-              ['Total Users', userStats.total_users, 'info'],
-              ['Active', userStats.active_users, 'success'],
-              ['Verified', userStats.verified_users, 'primary'],
-              ['New This Month', userStats.new_users_this_month, 'warning'],
-            ].map(([label, value, color]) => (
-              <div className="col-md-3 col-6" key={label}>
-                <div className={`card bg-${color} text-white text-center py-3`}>
-                  <h3>{value ?? 0}</h3>
-                  <small>{label}</small>
-                </div>
-              </div>
-            ))}
-
-            {userStats.roles_distribution && (
-              <div className="col-12">
-                <div className="card">
-                  <div className="card-header">
-                    <strong>Users by Role</strong>
-                  </div>
-                  <div className="card-body">
-                    {Object.entries(userStats.roles_distribution).map(
-                      ([userRole, count]) => (
-                        <div
-                          key={userRole}
-                          className="d-flex justify-content-between border-bottom py-1"
-                        >
-                          <span className="text-capitalize">
-                            {userRole.replace('_', ' ')}
-                          </span>
-                          <strong>{count}</strong>
-                        </div>
-                      )
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+          <div className="col-md-3 col-sm-6">
+            <div className="card border-0 shadow-sm rounded-4 h-100 bg-success text-white p-3 position-relative overflow-hidden">
+              <i className="bi bi-people position-absolute" style={{ right: '-10px', bottom: '-20px', fontSize: '6rem', opacity: 0.1 }} />
+              <small className="text-white-50 fw-bold text-uppercase">Registered Users</small>
+              <h1 className="fw-bold mb-0 mt-2">{userStats?.total_users ?? 0}</h1>
+              <small className="mt-2"><i className="bi bi-person-check me-1" />Active Accounts</small>
+            </div>
           </div>
-        )}
-
-        <h5 className="mb-3">Most Borrowed Books</h5>
-        <div className="card mb-4">
-          <div className="table-responsive">
-            <table className="table table-sm mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th>#</th>
-                  <th>Title</th>
-                  <th>Author</th>
-                  <th>Available</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topBooks.length === 0 ? (
-                  <tr>
-                    <td colSpan="4" className="text-center text-muted py-4">
-                      No data
-                    </td>
-                  </tr>
-                ) : (
-                  topBooks.map((book, index) => (
-                    <tr key={book.id}>
-                      <td>{index + 1}</td>
-                      <td>{book.title}</td>
-                      <td>{book.author}</td>
-                      <td>
-                        {book.available_quantity ?? book.available_copies ?? 0}
-                        /
-                        {book.quantity ?? book.total_copies ?? 0}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <div className="col-md-3 col-sm-6">
+            <div className="card border-0 shadow-sm rounded-4 h-100 bg-warning text-dark p-3 position-relative overflow-hidden">
+              <i className="bi bi-arrow-left-right position-absolute" style={{ right: '-10px', bottom: '-20px', fontSize: '6rem', opacity: 0.1 }} />
+              <small className="text-dark-50 fw-bold text-uppercase">Total Borrowings</small>
+              <h1 className="fw-bold mb-0 mt-2">{borrowStats?.total_borrowings ?? 0}</h1>
+              <small className="mt-2"><i className="bi bi-journal-check me-1" />All Time</small>
+            </div>
+          </div>
+          <div className="col-md-3 col-sm-6">
+            <div className="card border-0 shadow-sm rounded-4 h-100 bg-danger text-white p-3 position-relative overflow-hidden">
+              <i className="bi bi-exclamation-triangle position-absolute" style={{ right: '-10px', bottom: '-20px', fontSize: '6rem', opacity: 0.1 }} />
+              <small className="text-white-50 fw-bold text-uppercase">Overdue Books</small>
+              <h1 className="fw-bold mb-0 mt-2">{borrowStats?.overdue_borrowings ?? 0}</h1>
+              <small className="mt-2"><i className="bi bi-clock-history me-1" />Requires Attention</small>
+            </div>
           </div>
         </div>
 
-        <h5 className="mb-3 text-danger">Overdue Books</h5>
-        <div className="card">
-          <div className="table-responsive">
-            <table className="table table-sm mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th>Book</th>
-                  <th>Borrower</th>
-                  <th>Due Date</th>
-                  <th>Fine</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overdueList.length === 0 ? (
-                  <tr>
-                    <td colSpan="4" className="text-center text-muted py-4">
-                      No overdue books
-                    </td>
-                  </tr>
-                ) : (
-                  overdueList.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.book_details?.title || item.book?.title}</td>
-                      <td>
-                        {item.student_name ||
-                          item.staff_name ||
-                          item.user?.username}
-                      </td>
-                      <td className="text-danger">
-                        {new Date(item.due_date).toLocaleDateString()}
-                      </td>
-                      <td>{item.fine_amount || 0}</td>
+        {/* VISUAL CHARTS ROW 1 */}
+        <div className="row g-4 mb-4">
+          <div className="col-lg-6">
+            <div className="card shadow-sm border-0 rounded-4 h-100">
+              <div className="card-header bg-white border-0 pt-4 pb-0">
+                <h5 className="fw-bold mb-0">Borrowing Status Distribution</h5>
+              </div>
+              <div className="card-body" style={{ height: 320 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={100} paddingAngle={5} label>
+                      {pieData.map((entry, index) => (
+                        <Cell key={`cell-${entry.name}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={{ borderRadius: '10px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} />
+                    <Legend verticalAlign="bottom" height={36} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          <div className="col-lg-6">
+            <div className="card shadow-sm border-0 rounded-4 h-100">
+              <div className="card-header bg-white border-0 pt-4 pb-0">
+                <h5 className="fw-bold mb-0">Top 10 Most Borrowed Books</h5>
+              </div>
+              <div className="card-body" style={{ height: 320 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={barData} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                    <XAxis type="number" />
+                    <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 12 }} />
+                    <Tooltip cursor={{ fill: 'rgba(0,0,0,0.05)' }} contentStyle={{ borderRadius: '10px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} />
+                    <Bar dataKey="borrows" fill="#3975c6" radius={[0, 4, 4, 0]} barSize={20} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* VISUAL CHARTS ROW 2 */}
+        <div className="row g-4 mb-4">
+          <div className="col-lg-12">
+            <div className="card shadow-sm border-0 rounded-4">
+              <div className="card-header bg-white border-0 pt-4 pb-0">
+                <h5 className="fw-bold mb-0">User Distribution by Role</h5>
+              </div>
+              <div className="card-body" style={{ height: 300 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={userRoleData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="colorUsers" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#26966a" stopOpacity={0.8} />
+                        <stop offset="95%" stopColor="#26966a" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <XAxis dataKey="name" />
+                    <YAxis />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <Tooltip contentStyle={{ borderRadius: '10px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} />
+                    <Area type="monotone" dataKey="users" stroke="#26966a" fillOpacity={1} fill="url(#colorUsers)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* DATA TABLES */}
+        <div className="row g-4">
+          <div className="col-lg-12 mb-4">
+            <div className="card shadow-sm border-0 rounded-4 h-100">
+              <div className="card-header bg-white border-0 pt-4 pb-2 d-flex justify-content-between align-items-center">
+                <h5 className="fw-bold mb-0">
+                  <i className="bi bi-people me-2 text-success" />
+                  Registered Users Activity
+                </h5>
+                <span className="badge bg-success rounded-pill">{usersList.length} Users</span>
+              </div>
+              <div className="table-responsive">
+                <table className="table table-hover mb-0 align-middle">
+                  <thead className="table-light">
+                    <tr>
+                      <th>User</th>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Department</th>
+                      <th className="text-center">Total Borrowings</th>
+                      <th className="text-center">Status</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {usersList.length === 0 ? (
+                      <tr><td colSpan="6" className="text-center text-muted py-4">No users found</td></tr>
+                    ) : (
+                      usersList.map((u) => (
+                        <tr key={u.id}>
+                          <td>
+                            <div className="d-flex align-items-center gap-2">
+                              <div className="bg-primary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold" style={{ width: 35, height: 35 }}>
+                                {(u.first_name?.[0] || u.username?.[0] || 'U').toUpperCase()}
+                              </div>
+                              <div>
+                                <div className="fw-bold">{u.first_name} {u.last_name}</div>
+                                <small className="text-muted">@{u.username}</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td>{u.email}</td>
+                          <td>
+                            <span className="badge bg-secondary text-capitalize">
+                              {u.role?.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td>{u.department || 'N/A'}</td>
+                          <td className="text-center fw-bold text-primary">{u.borrowings_count ?? 0}</td>
+                          <td className="text-center">
+                            {u.is_active ? (
+                              <span className="badge bg-success-subtle text-success border border-success">Active</span>
+                            ) : (
+                              <span className="badge bg-danger-subtle text-danger border border-danger">Inactive</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="col-lg-6">
+            <div className="card shadow-sm border-0 rounded-4 h-100">
+              <div className="card-header bg-white border-0 pt-4 pb-2 d-flex justify-content-between align-items-center">
+                <h5 className="fw-bold mb-0">Recent Active Borrowings</h5>
+                <span className="badge bg-primary rounded-pill">{activeBorrowings.length}</span>
+              </div>
+              <div className="table-responsive">
+                <table className="table table-hover mb-0">
+                  <thead className="table-light">
+                    <tr>
+                      <th>Book</th>
+                      <th>Borrower</th>
+                      <th>Due Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeBorrowings.length === 0 ? (
+                      <tr><td colSpan="3" className="text-center text-muted py-4">No active borrowings</td></tr>
+                    ) : (
+                      activeBorrowings.map((b) => (
+                        <tr key={b.id}>
+                          <td className="fw-medium">{b.book_details?.title || b.book?.title}</td>
+                          <td>{b.student_name || b.staff_name || b.user?.username}</td>
+                          <td><span className="badge bg-light text-dark border">{new Date(b.due_date).toLocaleDateString()}</span></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="col-lg-6">
+            <div className="card shadow-sm border-0 rounded-4 h-100">
+              <div className="card-header bg-white border-0 pt-4 pb-2 d-flex justify-content-between align-items-center">
+                <h5 className="fw-bold mb-0 text-danger">Overdue Books List</h5>
+                <span className="badge bg-danger rounded-pill">{overdueList.length}</span>
+              </div>
+              <div className="table-responsive">
+                <table className="table table-hover mb-0">
+                  <thead className="table-light">
+                    <tr>
+                      <th>Book</th>
+                      <th>Borrower</th>
+                      <th>Fine</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overdueList.length === 0 ? (
+                      <tr><td colSpan="3" className="text-center text-muted py-4">No overdue books</td></tr>
+                    ) : (
+                      overdueList.map((item) => (
+                        <tr key={item.id}>
+                          <td className="fw-medium">{item.book_details?.title || item.book?.title}</td>
+                          <td>{item.student_name || item.staff_name || item.user?.username}</td>
+                          <td className="text-danger fw-bold">ETB {item.fine_amount ?? item.fine ?? 0}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </>

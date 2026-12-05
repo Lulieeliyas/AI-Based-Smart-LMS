@@ -1,4 +1,3 @@
-
 from decimal import Decimal
 
 from django.conf import settings
@@ -7,6 +6,9 @@ from django.db import models
 from django.db.models import Q
 
 
+# ---------------------------------------------------------------------------
+# Fine
+# ---------------------------------------------------------------------------
 class Fine(models.Model):
     class Reason(models.TextChoices):
         OVERDUE = "overdue", "Overdue"
@@ -91,15 +93,47 @@ class Fine(models.Model):
 
     @property
     def outstanding_balance(self):
-        return max(
-            self.amount - self.paid_amount,
-            Decimal("0.00"),
-        )
+        """Remaining balance. Safe to call on unsaved / partially loaded instances."""
+        amount = self.amount if self.amount is not None else Decimal("0.00")
+        paid = self.paid_amount if self.paid_amount is not None else Decimal("0.00")
+        return max(amount - paid, Decimal("0.00"))
 
     def __str__(self):
         return f"Fine #{self.pk} - {self.user} - {self.amount} ETB"
 
 
+# ---------------------------------------------------------------------------
+# PaymentMethod  — must be defined BEFORE FinePayment because of the FK
+# ---------------------------------------------------------------------------
+class PaymentMethod(models.Model):
+    """
+    Payment accounts managed by admins.
+    Users can only READ these; only admins can create/update/delete.
+    """
+
+    name = models.CharField(max_length=100, unique=True)
+    code = models.SlugField(max_length=50, unique=True)
+    account_number = models.CharField(max_length=100, blank=True)
+    account_holder = models.CharField(max_length=150, blank=True)
+    instructions = models.TextField(blank=True)
+    is_online_gateway = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    display_order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "name"]
+        verbose_name = "Payment Method"
+        verbose_name_plural = "Payment Methods"
+
+    def __str__(self):
+        return f"{self.name} ({self.code})"
+
+
+# ---------------------------------------------------------------------------
+# FineReport
+# ---------------------------------------------------------------------------
 class FineReport(models.Model):
     class Reason(models.TextChoices):
         DAMAGED = "damaged", "Damaged Book"
@@ -203,9 +237,14 @@ class FineReport(models.Model):
         return f"Fine report #{self.pk} - {self.reason} - {self.status}"
 
 
+# ---------------------------------------------------------------------------
+# FinePayment  — only ONE definition. It uses PaymentMethod, so it must come
+# after PaymentMethod and Fine/FineReport above.
+# ---------------------------------------------------------------------------
 class FinePayment(models.Model):
     class Provider(models.TextChoices):
         CHAPA = "chapa", "Chapa"
+        MANUAL = "manual", "Manual / Cash"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -237,6 +276,15 @@ class FinePayment(models.Model):
         default=Provider.CHAPA,
     )
 
+    # Link to the admin-managed payment account (bank / wallet / gateway).
+    payment_method = models.ForeignKey(
+        PaymentMethod,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payments",
+    )
+
     tx_ref = models.CharField(max_length=100, unique=True)
     provider_reference = models.CharField(
         max_length=150,
@@ -250,6 +298,7 @@ class FinePayment(models.Model):
     )
 
     checkout_url = models.URLField(max_length=1000, blank=True)
+    receipt = models.FileField(upload_to="fine_receipts/", null=True, blank=True)
 
     provider_response = models.JSONField(default=dict, blank=True)
 
@@ -266,8 +315,9 @@ class FinePayment(models.Model):
 
     def __str__(self):
         return f"{self.tx_ref} - {self.amount} ETB - {self.status}"
-
-
+# ---------------------------------------------------------------------------
+# FineExtensionRequest
+# ---------------------------------------------------------------------------
 class FineExtensionRequest(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending Review"
@@ -320,6 +370,9 @@ class FineExtensionRequest(models.Model):
         return f"Extension request #{self.pk} - {self.status}"
 
 
+# ---------------------------------------------------------------------------
+# FineAdminReport
+# ---------------------------------------------------------------------------
 class FineAdminReport(models.Model):
     class ExportFormat(models.TextChoices):
         CSV = "csv", "CSV"

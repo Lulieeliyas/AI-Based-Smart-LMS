@@ -326,9 +326,10 @@ class LibrarianForwardSubmissionView(APIView):
                 user=admin,
                 type='system',
                 title='Report forwarded by librarian',
-                message=f'{
-                    request.user.username} forwarded "{
-                    submission.title}" for administrator review.',
+                message=(
+                    f'{request.user.username} forwarded '
+                    f'"{submission.title}" for administrator review.'
+                ),
                 data={
                     'kind': 'report_forwarded',
                     'submission_id': submission.id,

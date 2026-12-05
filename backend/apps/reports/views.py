@@ -8,17 +8,17 @@ from datetime import timedelta
 from .models import Report, ReportSchedule
 from .serializers import ReportSerializer, ReportScheduleSerializer
 from .services import ReportService
-from apps.users.permissions import IsAdminUser, IsLibrarianUser  # ✅ Use custom permissions
+from apps.users.permissions import IsAdminUser, require_module_permission  # ✅ Use custom permissions
 import logging
 
 logger = logging.getLogger(__name__)
+IsReportsModuleUser = require_module_permission("reports")
 
 
 class ReportListView(generics.ListCreateAPIView):
     """List and create reports"""
     serializer_class = ReportSerializer
-    permission_classes = [IsAuthenticated, IsLibrarianUser]  # ✅ Now works
-
+    permission_classes = [IsAuthenticated, IsReportsModuleUser]
     def get_queryset(self):
         queryset = Report.objects.filter(generated_by=self.request.user)
 
@@ -101,14 +101,13 @@ class ReportDetailView(generics.RetrieveDestroyAPIView):
     """View and delete a specific report"""
     queryset = Report.objects.all()
     serializer_class = ReportSerializer
-    permission_classes = [IsAuthenticated, IsLibrarianUser]
+    permission_classes = [IsAuthenticated, IsReportsModuleUser]
     lookup_field = 'id'
 
 
 class ReportStatisticsView(generics.GenericAPIView):
     """Get dashboard statistics for reports"""
-    permission_classes = [IsAuthenticated, IsLibrarianUser]
-
+    permission_classes = [IsAuthenticated, IsReportsModuleUser]
     def get(self, request):
         from apps.books.models import Book, Category
         from apps.borrowing.models import BorrowRecord

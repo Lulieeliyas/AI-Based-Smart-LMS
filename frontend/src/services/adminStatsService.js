@@ -1,11 +1,24 @@
+import axios from 'axios';
 
-import apiClient from './apiClient';
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
-/**
- * Fetch live statistics from the Django admin dashboard endpoint.
- * apiClient already includes /api in its base URL.
- */
 export const getSystemStats = async () => {
-  const response = await apiClient.get('/admin/stats/');
-  return response.data;
+  // Try to find the token in common localStorage keys
+  const token = localStorage.getItem('token') || 
+                localStorage.getItem('access_token') || 
+                localStorage.getItem('access');
+
+  if (!token) {
+    throw new Error('No authentication token found. Please log in again.');
+  }
+
+  // Added trailing slash to match backend logs
+  const { data } = await axios.get(`${API_BASE}/admin/stats/`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    timeout: 15000,
+  });
+  return data;
 };

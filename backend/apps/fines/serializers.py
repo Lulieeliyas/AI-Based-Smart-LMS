@@ -10,6 +10,7 @@ from .models import (
     FinePayment,
     FineExtensionRequest,
     FineAdminReport,
+    PaymentMethod,
 )
 
 
@@ -30,10 +31,8 @@ class FineSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
-    borrow_record_id = serializers.IntegerField(
-        source="borrow_record_id",
-        read_only=True,
-    )
+    # ✅ FIXED: Removed the redundant source argument
+    borrow_record_id = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Fine
@@ -128,13 +127,12 @@ class FineReportSerializer(serializers.ModelSerializer):
         user = request.user
         role = getattr(user, "role", None)
 
-        is_librarian = role == "librarian"
+        is_librarian = role in ("librarian", "admin")
 
         borrow_record = attrs.get("borrow_record")
         subject_user = attrs.get("subject_user")
 
         if is_librarian:
-            # Librarians may report with or without a borrowing record.
             if borrow_record:
                 if (
                     subject_user
@@ -157,8 +155,6 @@ class FineReportSerializer(serializers.ModelSerializer):
                 })
 
         else:
-            # Students, academic staff, digital officers, and admins
-            # must report against their own borrowing record.
             if borrow_record is None:
                 raise serializers.ValidationError({
                     "borrow_record": (
@@ -191,20 +187,38 @@ class FineReportSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
+class PaymentMethodSerializer(serializers.ModelSerializer):
+    """Serializer for admin-managed bank/wallet accounts."""
+    class Meta:
+        model = PaymentMethod
+        fields = (
+            "id", "name", "code", "account_number", "account_holder",
+            "instructions", "is_online_gateway", "is_active",
+            "display_order", "created_at", "updated_at",
+        )
+        read_only_fields = ("id", "created_at", "updated_at")
+
+
 class FinePaymentSerializer(serializers.ModelSerializer):
+    user_username = serializers.CharField(
+        source="user.username", read_only=True
+    )
     fine_reason = serializers.CharField(
         source="fine.reason", read_only=True
     )
     fine_description = serializers.CharField(
         source="fine.description", read_only=True
     )
+    payment_method_name = serializers.CharField(
+        source="payment_method.name", read_only=True
+    )
 
     class Meta:
         model = FinePayment
         fields = (
-            "id", "fine", "fine_reason", "fine_description", "user",
-            "amount", "currency", "provider", "tx_ref",
-            "provider_reference", "status", "checkout_url",
+            "id", "fine", "fine_reason", "fine_description", "user", "user_username",
+            "amount", "currency", "provider", "payment_method", "payment_method_name",
+            "tx_ref", "provider_reference", "status", "checkout_url", "receipt",
             "verified_at", "created_at", "updated_at",
         )
         read_only_fields = fields

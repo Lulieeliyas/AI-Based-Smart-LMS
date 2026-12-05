@@ -104,6 +104,10 @@ class AuditLog(models.Model):
     timestamp = models.DateTimeField(auto_now_add=True)
     details = models.JSONField(blank=True, default=dict)
     success = models.BooleanField(default=True)
+    
+        # 👇 NEW FIELDS FOR LOGIN/DEVICE TRACKING 👇
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(null=True, blank=True)
 
     class Meta:
         db_table = "admin_audit_log"

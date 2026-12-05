@@ -199,12 +199,11 @@ class ContentBasedRecommender:
                 reason_parts.append(f"by {cand_meta['author']}")
 
             if reason_parts:
-                reason = f"Similar to '{
-                    target_meta.get(
-                        'title',
-                        'this book')}' (" + ", ".join(reason_parts) + ")"
+                title = target_meta.get("title", "this book")
+                reason = f"Similar to '{title}' (" + ", ".join(reason_parts) + ")"
             else:
-                reason = f"Content similarity to '{target_meta.get('title', 'this book')}'"
+                title = target_meta.get("title", "this book")
+                reason = f"Content similarity to '{title}'"
 
             candidates.append({
                 "book_id": cand_id,

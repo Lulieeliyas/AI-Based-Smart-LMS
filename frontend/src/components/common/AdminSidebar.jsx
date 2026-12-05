@@ -1,21 +1,50 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import externalDashboardService from '../../services/externalDashboardService';
 import './AdminSidebar.css';
 
 function AdminSidebar({ user, expanded, onToggle }) {
     const [openGroup, setOpenGroup] = useState(null);
+    const [extInfo, setExtInfo] = useState({
+        dashboards: [],
+        default_external_dashboard: null,
+        restrict_main_librarian: false,
+    });
 
     const role = user?.role;
 
-    const dashboardPath = {
-        admin: '/admin/dashboard',
-        librarian: '/librarian/dashboard',
-        student: '/student/dashboard',
-        academic_staff: '/staff/dashboard',
-        digital_officer: '/digital-officer/dashboard',
-        guest: '/student/dashboard',
-    }[role] || '/';
+    useEffect(() => {
+        if (!user || role === 'guest') return;
+        let mounted = true;
+        externalDashboardService
+            .getMyExternalDashboards()
+            .then((res) => {
+                if (mounted && res.data) {
+                    setExtInfo(res.data);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            mounted = false;
+        };
+    }, [user, role]);
+
+    const externalDashboards = extInfo.dashboards || [];
+    const restrictMainLibrarian = Boolean(extInfo.restrict_main_librarian && role !== 'admin');
+    const isUnrestrictedLibrarian = role === 'librarian' && !restrictMainLibrarian;
+
+    const dashboardPath =
+        (role !== 'admin' && extInfo.default_external_dashboard?.external_url) ||
+        {
+            admin: '/admin/dashboard',
+            librarian: '/librarian/dashboard',
+            student: '/student/dashboard',
+            academic_staff: '/staff/dashboard',
+            digital_officer: '/digital-officer/dashboard',
+            guest: '/student/dashboard',
+        }[role] ||
+        '/';
 
     const toggleGroup = (group) => {
         setOpenGroup((previous) =>
@@ -114,8 +143,26 @@ function AdminSidebar({ user, expanded, onToggle }) {
                             Dashboard
                         </Item>
 
+                        {externalDashboards.length > 0 && (
+                            <Group
+                                id="external-dashboards"
+                                icon="bi-window-stack"
+                                title="External Dashboards"
+                            >
+                                {externalDashboards.map((d) => (
+                                    <Item
+                                        key={d.id || d.slug}
+                                        to={d.external_url || `/external-dashboard/${d.slug}`}
+                                        icon="bi-grid-1x2"
+                                    >
+                                        {d.name}
+                                    </Item>
+                                ))}
+                            </Group>
+                        )}
+
                         {/* Books */}
-                        {(role === 'admin' || role === 'librarian') && (
+                        {(role === 'admin' || isUnrestrictedLibrarian) && (
                             <Group
                                 id="books"
                                 icon="bi-book"
@@ -140,7 +187,8 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         {(role === 'student' ||
                             role === 'academic_staff' ||
                             role === 'guest' ||
-                            role === 'digital_officer') && (
+                            role === 'digital_officer' ||
+                            (role === 'librarian' && restrictMainLibrarian)) && (
                             <Item to="/books" icon="bi-book">
                                 Books
                             </Item>
@@ -163,8 +211,7 @@ function AdminSidebar({ user, expanded, onToggle }) {
                                     My Borrowings
                                 </Item>
 
-                                {(role === 'librarian' ||
-                                    role === 'admin') && (
+                                {(role === 'admin' || isUnrestrictedLibrarian) && (
                                     <Item
                                         to="/borrowings/all"
                                         icon="bi-collection"
@@ -203,17 +250,13 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         )}
 
                         {/* Reports */}
-                        {[
+                        {([
                             'student',
                             'academic_staff',
                             'digital_officer',
                             'admin',
-                            'librarian',
-                        ].includes(role) && (
-                            <Item
-                                to="/reports"
-                                icon="bi-bar-chart"
-                            >
+                        ].includes(role) || isUnrestrictedLibrarian) && (
+                            <Item to="/reports" icon="bi-bar-chart">
                                 Reports
                             </Item>
                         )}
@@ -229,11 +272,8 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         )}
 
                         {/* Users */}
-                        {(role === 'admin' || role === 'librarian') && (
-                            <Item
-                                to="/users"
-                                icon="bi-people"
-                            >
+                        {(role === 'admin' || isUnrestrictedLibrarian) && (
+                            <Item to="/users" icon="bi-people">
                                 Manage Users
                             </Item>
                         )}

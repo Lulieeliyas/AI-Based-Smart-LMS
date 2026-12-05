@@ -315,7 +315,7 @@ const Recommendations = ({ embedded = false }) => {
             onClick={() => setActiveTab('ask-ai')}
           >
             <i className="bi bi-robot me-1"></i>
-            Ask AI Librarian (Ollama)
+            Ask AI Librarian
           </button>
         </li>
         <li className="nav-item">
@@ -376,7 +376,7 @@ const Recommendations = ({ embedded = false }) => {
               <h5 className="fw-bold mb-2">Ask the AI Librarian</h5>
               <p className="text-muted small mb-3">
                 Describe what you want to learn, your favorite topics, or a specific reading mood.
-                Our local Ollama AI will search the library catalog and explain which books fit best.
+                The AI will search the library catalog and explain which books fit best.
               </p>
 
               <form onSubmit={handleAskAiLibrarian} className="d-flex gap-2">

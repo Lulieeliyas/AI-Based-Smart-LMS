@@ -1,0 +1,132 @@
+/* frontend/src/components/books/ShelfManagement.css */
+
+.shelf-dashboard {
+  background: #f4f6f9;
+  padding: 2rem;
+  min-height: 100vh;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+/* 3D Stat Cards */
+.stat-card-3d {
+  border-radius: 16px;
+  padding: 1.5rem;
+  color: white;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1), 0 6px 6px rgba(0, 0, 0, 0.05);
+  transition: transform 0.3s ease;
+}
+.stat-card-3d:hover { transform: translateY(-5px); }
+.stat-card-3d i {
+  position: absolute; right: -10px; bottom: -20px;
+  font-size: 8rem; opacity: 0.15;
+}
+
+/* Sidebar Navigation */
+.section-list-item {
+  border: none; margin-bottom: 0.5rem; border-radius: 12px !important;
+  padding: 1rem; background: #ffffff;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+  transition: all 0.2s ease; cursor: pointer;
+}
+.section-list-item:hover {
+  background: #f8f9fa; transform: translateX(5px);
+  border-left: 4px solid #3975c6;
+}
+.section-list-item.active {
+  background: linear-gradient(135deg, #3975c6, #1e40af);
+  color: white; border-left: 4px solid #fbbf24;
+}
+
+/* =========================================
+   THE SCALABLE WOODEN BOOKSHELF
+   ========================================= */
+.library-rack-container {
+  background: #2b1d14; /* Dark wood back */
+  padding: 20px;
+  border-radius: 12px;
+  border-left: 12px solid #1a110b; /* Wood frame */
+  border-right: 12px solid #1a110b;
+  box-shadow: inset 0 0 50px rgba(0,0,0,0.8), 0 15px 30px rgba(0,0,0,0.3);
+}
+
+/* The Row that holds the books */
+.shelf-row {
+  display: grid;
+  /* This makes the books wrap automatically into perfect rows */
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); 
+  gap: 15px;
+  padding: 20px 15px 10px 15px;
+  margin-bottom: 20px;
+  background: #3b2719; /* Inner shelf wall */
+  border-bottom: 15px solid #5c3a21; /* The thick wooden shelf board */
+  border-radius: 4px;
+  box-shadow: 0 10px 10px -5px rgba(0,0,0,0.6);
+}
+
+/* Individual Book Item */
+.book-item {
+  position: relative;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  align-self: end; 
+  width: 100%;
+  height: 160px; 
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.book-item:hover {
+  transform: translateY(-8px) scale(1.05); /* Pulls book up */
+  z-index: 10;
+}
+
+/* Cover Image */
+.book-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+  border-left: 3px solid rgba(255,255,255,0.2);
+  box-shadow: 3px 3px 8px rgba(0,0,0,0.6);
+  background: #ddd;
+}
+
+/* 3D Spine (If no cover image exists) */
+.book-spine {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px 6px 6px 3px;
+  border-left: 4px solid rgba(255,255,255,0.3);
+  border-right: 2px solid rgba(0,0,0,0.5);
+  box-shadow: 3px 3px 8px rgba(0,0,0,0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.book-spine-text {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  color: white;
+  font-weight: bold;
+  font-size: 0.75rem;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-height: 140px;
+  text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+}
+
+/* Pagination */
+.shelf-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 15px;
+  margin-top: 25px;
+}

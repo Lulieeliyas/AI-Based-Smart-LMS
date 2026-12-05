@@ -1,126 +1,83 @@
-
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-const featureGroups = [
-    {
-        id: 'admin',
-        title: 'System Administration',
-        description: 'Manage system configuration and backups',
-        icon: 'bi-gear-wide-connected',
-        links: [
-            {
-                to: '/admin/backups',
-                label: 'Backup Management',
-                icon: 'bi-database-check',
-            },
-            {
-                to: '/admin/settings',
-                label: 'System Settings',
-                icon: 'bi-sliders',
-            },
-            {
-                to: '/admin/restores',
-                label: 'Restore Management',
-                icon: 'bi-arrow-counterclockwise',
-            },
-        ],
-    },
-    {
-        id: 'audit',
-        title: 'Auditing & Monitoring',
-        description: 'Review system activity and performance',
-        icon: 'bi-shield-check',
-        links: [
-            {
-                to: '/admin/audit',
-                label: 'Audit Logs',
-                icon: 'bi-journal-text',
-            },
-            {
-                to: '/admin/dashboard',
-                label: 'System Statistics',
-                icon: 'bi-bar-chart-line',
-            },
-        ],
-    },
-    {
-        id: 'reports',
-        title: 'Reports & Analytics',
-        description: 'Explore library reports and insights',
-        icon: 'bi-graph-up-arrow',
-        links: [
-            {
-                to: '/reports',
-                label: 'View Reports',
-                icon: 'bi-file-earmark-bar-graph',
-            },
-        ],
-    },
-];
 
 const AdminFeatures = () => {
     const [open, setOpen] = useState(null);
+    const toggle = (section) => setOpen((current) => current === section ? null : section);
 
-    const toggle = (section) => {
-        setOpen((current) => current === section ? null : section);
-    };
+    const featureGroups = [
+        {
+            id: 'user-management',
+            title: 'User & Access Control',
+            description: 'Manage users and system access',
+            icon: 'bi-people-fill',
+            links: [
+                { to: '/users', label: 'User Management', icon: 'bi-person-gear' },
+                { to: '/admin/audit', label: 'Audit Logs & IP Tracking', icon: 'bi-shield-check' },
+            ],
+        },
+        {
+            id: 'system-admin',
+            title: 'System & Database',
+            description: 'Backups, restores, and configurations',
+            icon: 'bi-hdd-stack-fill',
+            links: [
+                { to: '/admin/backups', label: 'Database Backups', icon: 'bi-database-fill-down' },
+                { to: '/admin/restores', label: 'Restore Management', icon: 'bi-arrow-counterclockwise' },
+                { to: '/admin/settings', label: 'System Settings', icon: 'bi-gear-fill' },
+            ],
+        },
+        {
+            id: 'library-ops',
+            title: 'Library Operations',
+            description: 'Manage fines, books, and borrowing',
+            icon: 'bi-journal-bookmark-fill',
+            links: [
+                { to: '/fines', label: 'Fine Management', icon: 'bi-cash-coin' },
+                { to: '/borrowings/all', label: 'All Borrowings', icon: 'bi-arrow-left-right' },
+                { to: '/books/manage', label: 'Manage Books', icon: 'bi-book-half' },
+                { to: '/locations', label: 'Sections & Shelves Setup', icon: 'bi-geo-alt' }, // 👈 NEW
+                { to: '/shelves', label: 'Layout Analytics & Charts', icon: 'bi-bar-chart-steps' }, // 👈 NEW
+            ],
+        },
+        {
+            id: 'reports',
+            title: 'Reports & Analytics',
+            description: 'Explore library reports and insights',
+            icon: 'bi-graph-up-arrow',
+            links: [
+                { to: '/reports', label: 'Visual Reports & Charts', icon: 'bi-file-earmark-bar-graph' },
+            ],
+        },
+    ];
 
     return (
-        <section className="admin-features-section">
-            <div className="admin-section-heading">
-                <div>
-                    <h4>Administration Tools</h4>
-                    <p>Access system management and monitoring features</p>
-                </div>
+        <section className="admin-features-section mt-4">
+            <div className="admin-section-heading mb-3">
+                <h4 className="fw-bold">Administration Tools</h4>
+                <p className="text-muted">Access system management, operations, and monitoring features</p>
             </div>
 
             <div className="admin-feature-grid">
                 {featureGroups.map((group) => {
                     const isOpen = open === group.id;
-
                     return (
-                        <article
-                            className={`admin-feature-card ${
-                                isOpen ? 'feature-open' : ''
-                            }`}
-                            key={group.id}
-                        >
-                            <button
-                                type="button"
-                                className="admin-feature-toggle"
-                                onClick={() => toggle(group.id)}
-                                aria-expanded={isOpen}
-                                aria-controls={`feature-panel-${group.id}`}
-                            >
-                                <span className="admin-feature-icon">
-                                    <i className={`bi ${group.icon}`} />
-                                </span>
-
+                        <article className={`admin-feature-card ${isOpen ? 'feature-open' : ''}`} key={group.id}>
+                            <button className="admin-feature-toggle" onClick={() => toggle(group.id)}>
+                                <span className="admin-feature-icon"><i className={`bi ${group.icon}`} /></span>
                                 <span className="admin-feature-info">
                                     <strong>{group.title}</strong>
                                     <small>{group.description}</small>
                                 </span>
-
                                 <span className="admin-feature-chevron">
-                                    <i className={`bi ${
-                                        isOpen
-                                            ? 'bi-chevron-up'
-                                            : 'bi-chevron-down'
-                                    }`} />
+                                    <i className={`bi ${isOpen ? 'bi-chevron-up' : 'bi-chevron-down'}`} />
                                 </span>
                             </button>
 
                             {isOpen && (
-                                <div
-                                    className="admin-feature-links"
-                                    id={`feature-panel-${group.id}`}
-                                >
+                                <div className="admin-feature-links">
                                     {group.links.map((link) => (
-                                        <Link
-                                            key={link.to}
-                                            to={link.to}
-                                            className="admin-feature-link"
-                                        >
+                                        <Link key={link.to} to={link.to} className="admin-feature-link">
                                             <i className={`bi ${link.icon}`} />
                                             <span>{link.label}</span>
                                             <i className="bi bi-arrow-up-right ms-auto" />

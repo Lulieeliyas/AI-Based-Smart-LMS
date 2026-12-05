@@ -1,21 +1,28 @@
 
+from decimal import Decimal
 import hashlib
 import hmac
 import json
 import logging
+import uuid
 
 from django.conf import settings
+from django.db import transaction
 from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 
 from rest_framework import generics, status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.fines.models import Fine, FinePayment
-from apps.fines.permissions import IsFineUser
+from apps.fines.permissions import IsFineUser, IsLibrarian
+from apps.notifications.services import NotificationService
 from apps.fines.serializers import (
     FinePaymentSerializer,
     FineSerializer,
@@ -271,6 +278,204 @@ class FinePaymentHistoryView(generics.ListAPIView):
         return queryset.filter(user=user)
 
 
+class FineReceiptUploadView(APIView):
+    """
+    Allow users to upload a payment receipt (image or PDF) for an unpaid fine.
+    Librarians review and approve the receipt to mark the fine paid.
+    """
+
+    permission_classes = [IsAuthenticated, IsFineUser]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        fine_id = request.data.get("fine_id")
+        receipt = request.FILES.get("receipt")
+        requested_amount = request.data.get("amount")
+        reference = (request.data.get("reference") or "").strip()
+
+        if not fine_id:
+            return Response(
+                {"detail": "fine_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not receipt:
+            return Response(
+                {"detail": "Please attach a payment receipt file (image or PDF)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            fine = (
+                Fine.objects
+                .select_for_update()
+                .filter(pk=fine_id, user=request.user)
+                .first()
+            )
+            if fine is None:
+                return Response(
+                    {"detail": "Fine not found or access denied."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if fine.status in (Fine.Status.PAID, Fine.Status.WAIVED, Fine.Status.DISPUTED):
+                return Response(
+                    {"detail": "This fine is not currently payable."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            outstanding = fine.outstanding_balance
+            if requested_amount is not None and str(requested_amount).strip() != "":
+                try:
+                    amount = Decimal(str(requested_amount)).quantize(Decimal("0.01"))
+                except Exception:
+                    return Response(
+                        {"detail": "Invalid payment amount."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if not amount.is_finite() or amount <= Decimal("0.00") or amount > outstanding:
+                    return Response(
+                        {"detail": f"Amount must be between 0.01 and {outstanding}."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            else:
+                amount = outstanding
+
+            tx_ref = reference or f"RCPT-{fine.pk}-{uuid.uuid4().hex[:8].upper()}"
+
+            payment = FinePayment.objects.create(
+                fine=fine,
+                user=request.user,
+                amount=amount,
+                currency="ETB",
+                provider=FinePayment.Provider.RECEIPT,
+                tx_ref=tx_ref,
+                provider_reference=reference,
+                status=FinePayment.Status.PENDING,
+                receipt=receipt,
+                provider_response={"method": "receipt_upload"},
+            )
+
+            NotificationService.notify_roles(
+                roles=["librarian", "admin"],
+                type="payment_received",
+                title="Payment Receipt Uploaded",
+                message=(
+                    f"{request.user.username} uploaded a payment receipt of ETB {amount} "
+                    f"for Fine #{fine.pk} (Ref: {tx_ref}). Please review."
+                ),
+                data={"fine_id": fine.pk, "payment_id": payment.pk, "tx_ref": tx_ref},
+            )
+
+        return Response(
+            {
+                "message": "Payment receipt uploaded. Awaiting librarian verification.",
+                "payment": FinePaymentSerializer(payment, context={"request": request}).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class FineReceiptReviewView(APIView):
+    """
+    Librarians approve or reject an uploaded fine payment receipt.
+    """
+
+    permission_classes = [IsAuthenticated, IsLibrarian]
+
+    def post(self, request, pk):
+        decision = (request.data.get("decision") or "").strip().lower()
+        note = (request.data.get("note") or "").strip()
+
+        if decision not in ("approved", "rejected"):
+            return Response(
+                {"detail": "Decision must be 'approved' or 'rejected'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            payment = get_object_or_404(
+                FinePayment.objects.select_for_update().select_related("fine", "user"),
+                pk=pk,
+            )
+
+            if payment.status != FinePayment.Status.PENDING:
+                return Response(
+                    {"detail": "This payment has already been reviewed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            fine = Fine.objects.select_for_update().select_related(
+                "borrow_record", "overdue_borrow_record"
+            ).get(pk=payment.fine_id)
+
+            if decision == "approved":
+                if fine.paid_amount + payment.amount > fine.amount:
+                    return Response(
+                        {"detail": "Payment exceeds remaining fine balance."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                payment.status = FinePayment.Status.SUCCESSFUL
+                payment.verified_at = timezone.now()
+                payment.provider_response = {
+                    **(payment.provider_response or {}),
+                    "reviewed_by": request.user.username,
+                    "decision": "approved",
+                    "note": note,
+                }
+                payment.save(update_fields=["status", "verified_at", "provider_response", "updated_at"])
+
+                fine.paid_amount += payment.amount
+                if fine.paid_amount >= fine.amount:
+                    fine.paid_amount = fine.amount
+                    fine.status = Fine.Status.PAID
+                else:
+                    fine.status = Fine.Status.PARTIALLY_PAID
+                fine.save(update_fields=["paid_amount", "status", "updated_at"])
+
+                from apps.fines.views import _sync_borrow_record_after_fine_settlement
+                _sync_borrow_record_after_fine_settlement(fine)
+
+                NotificationService.create_notification(
+                    user=payment.user,
+                    type="payment_confirmation",
+                    title="Payment Receipt Approved",
+                    message=(
+                        f"Your receipt for ETB {payment.amount} (Fine #{fine.pk}) was approved. "
+                        "You can now finalize your book return."
+                    ),
+                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                )
+            else:
+                payment.status = FinePayment.Status.FAILED
+                payment.provider_response = {
+                    **(payment.provider_response or {}),
+                    "reviewed_by": request.user.username,
+                    "decision": "rejected",
+                    "note": note,
+                }
+                payment.save(update_fields=["status", "provider_response", "updated_at"])
+
+                NotificationService.create_notification(
+                    user=payment.user,
+                    type="system",
+                    title="Payment Receipt Rejected",
+                    message=(
+                        f"Your receipt for Fine #{fine.pk} was rejected. "
+                        f"Reason: {note or 'Please upload a clearer receipt.'}"
+                    ),
+                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                )
+
+        return Response(
+            {
+                "message": f"Receipt {decision} successfully.",
+                "payment": FinePaymentSerializer(payment, context={"request": request}).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class FineListView(generics.ListAPIView):
     serializer_class = FineSerializer
     permission_classes = [IsAuthenticated, IsFineUser]
@@ -287,3 +492,201 @@ class FineListView(generics.ListAPIView):
             return queryset
 
         return queryset.filter(user=user)
+
+
+class FineReceiptUploadView(APIView):
+    """
+    Allow users to upload a payment receipt (image or PDF) for an unpaid fine.
+    Librarians review and approve the receipt to mark the fine paid.
+    """
+
+    permission_classes = [IsAuthenticated, IsFineUser]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        fine_id = request.data.get("fine_id")
+        receipt = request.FILES.get("receipt")
+        requested_amount = request.data.get("amount")
+        reference = (request.data.get("reference") or "").strip()
+
+        if not fine_id:
+            return Response(
+                {"detail": "fine_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not receipt:
+            return Response(
+                {"detail": "Please attach a payment receipt file (image or PDF)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            fine = (
+                Fine.objects
+                .select_for_update()
+                .filter(pk=fine_id, user=request.user)
+                .first()
+            )
+            if fine is None:
+                return Response(
+                    {"detail": "Fine not found or access denied."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if fine.status in (Fine.Status.PAID, Fine.Status.WAIVED, Fine.Status.DISPUTED):
+                return Response(
+                    {"detail": "This fine is not currently payable."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            outstanding = fine.outstanding_balance
+            if requested_amount is not None and str(requested_amount).strip() != "":
+                try:
+                    amount = Decimal(str(requested_amount)).quantize(Decimal("0.01"))
+                except Exception:
+                    return Response(
+                        {"detail": "Invalid payment amount."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if not amount.is_finite() or amount <= Decimal("0.00") or amount > outstanding:
+                    return Response(
+                        {"detail": f"Amount must be between 0.01 and {outstanding}."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            else:
+                amount = outstanding
+
+            tx_ref = reference or f"RCPT-{fine.pk}-{uuid.uuid4().hex[:8].upper()}"
+
+            payment = FinePayment.objects.create(
+                fine=fine,
+                user=request.user,
+                amount=amount,
+                currency="ETB",
+                provider=FinePayment.Provider.RECEIPT,
+                tx_ref=tx_ref,
+                provider_reference=reference,
+                status=FinePayment.Status.PENDING,
+                receipt=receipt,
+                provider_response={"method": "receipt_upload"},
+            )
+
+            NotificationService.notify_roles(
+                roles=["librarian", "admin"],
+                type="payment_received",
+                title="Payment Receipt Uploaded",
+                message=(
+                    f"{request.user.username} uploaded a payment receipt of ETB {amount} "
+                    f"for Fine #{fine.pk} (Ref: {tx_ref}). Please review."
+                ),
+                data={"fine_id": fine.pk, "payment_id": payment.pk, "tx_ref": tx_ref},
+            )
+
+        return Response(
+            {
+                "message": "Payment receipt uploaded. Awaiting librarian verification.",
+                "payment": FinePaymentSerializer(payment, context={"request": request}).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class FineReceiptReviewView(APIView):
+    """
+    Librarians approve or reject an uploaded fine payment receipt.
+    """
+
+    permission_classes = [IsAuthenticated, IsLibrarian]
+
+    def post(self, request, pk):
+        decision = (request.data.get("decision") or "").strip().lower()
+        note = (request.data.get("note") or "").strip()
+
+        if decision not in ("approved", "rejected"):
+            return Response(
+                {"detail": "Decision must be 'approved' or 'rejected'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            payment = get_object_or_404(
+                FinePayment.objects.select_for_update().select_related("fine", "user"),
+                pk=pk,
+            )
+
+            if payment.status != FinePayment.Status.PENDING:
+                return Response(
+                    {"detail": "This payment has already been reviewed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            fine = Fine.objects.select_for_update().select_related(
+                "borrow_record", "overdue_borrow_record"
+            ).get(pk=payment.fine_id)
+
+            if decision == "approved":
+                if fine.paid_amount + payment.amount > fine.amount:
+                    return Response(
+                        {"detail": "Payment exceeds remaining fine balance."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                payment.status = FinePayment.Status.SUCCESSFUL
+                payment.verified_at = timezone.now()
+                payment.provider_response = {
+                    **(payment.provider_response or {}),
+                    "reviewed_by": request.user.username,
+                    "decision": "approved",
+                    "note": note,
+                }
+                payment.save(update_fields=["status", "verified_at", "provider_response", "updated_at"])
+
+                fine.paid_amount += payment.amount
+                if fine.paid_amount >= fine.amount:
+                    fine.paid_amount = fine.amount
+                    fine.status = Fine.Status.PAID
+                else:
+                    fine.status = Fine.Status.PARTIALLY_PAID
+                fine.save(update_fields=["paid_amount", "status", "updated_at"])
+
+                from apps.fines.views import _sync_borrow_record_after_fine_settlement
+                _sync_borrow_record_after_fine_settlement(fine)
+
+                NotificationService.create_notification(
+                    user=payment.user,
+                    type="payment_confirmation",
+                    title="Payment Receipt Approved",
+                    message=(
+                        f"Your receipt for ETB {payment.amount} (Fine #{fine.pk}) was approved. "
+                        "You can now finalize your book return."
+                    ),
+                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                )
+            else:
+                payment.status = FinePayment.Status.FAILED
+                payment.provider_response = {
+                    **(payment.provider_response or {}),
+                    "reviewed_by": request.user.username,
+                    "decision": "rejected",
+                    "note": note,
+                }
+                payment.save(update_fields=["status", "provider_response", "updated_at"])
+
+                NotificationService.create_notification(
+                    user=payment.user,
+                    type="system",
+                    title="Payment Receipt Rejected",
+                    message=(
+                        f"Your receipt for Fine #{fine.pk} was rejected. "
+                        f"Reason: {note or 'Please upload a clearer receipt.'}"
+                    ),
+                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                )
+
+        return Response(
+            {
+                "message": f"Receipt {decision} successfully.",
+                "payment": FinePaymentSerializer(payment, context={"request": request}).data,
+            },
+            status=status.HTTP_200_OK,
+        )

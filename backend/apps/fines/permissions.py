@@ -1,5 +1,5 @@
-
 from rest_framework.permissions import BasePermission
+from apps.users.permissions import user_has_module_access
 
 
 PERSONAL_FINE_ROLES = {
@@ -50,17 +50,12 @@ class CanSubmitFineReport(BasePermission):
 
 
 class IsLibrarian(BasePermission):
-    """Only librarians can review reports, manage fines, and extensions."""
+    """Only librarians and admins with overdue_fines access can review reports, manage fines, etc."""
 
-    message = "Only librarians can perform this action."
+    message = "Only authorized librarians or admins can perform this action."
 
     def has_permission(self, request, view):
-        user = request.user
-        return (
-            user
-            and user.is_authenticated
-            and getattr(user, "role", None) == LIBRARIAN_ROLE
-        )
+        return user_has_module_access(request.user, "overdue_fines")
 
 
 class IsLibrarianOrReportRecipient(BasePermission):
@@ -70,14 +65,26 @@ class IsLibrarianOrReportRecipient(BasePermission):
 
     def has_permission(self, request, view):
         user = request.user
-        return (
-            user
-            and user.is_authenticated
-            and getattr(user, "role", None) in {"librarian", "admin"}
-        )
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, "role", None) == "admin" or user.is_superuser:
+            return True
+        return user_has_module_access(user, "overdue_fines")
 
     def has_object_permission(self, request, view, obj):
-        if getattr(request.user, "role", None) == LIBRARIAN_ROLE:
-            return True
+        if getattr(request.user, "role", None) != "admin" and not request.user.is_superuser:
+            return user_has_module_access(request.user, "overdue_fines")
 
         return obj.recipients.filter(pk=request.user.pk).exists()
+
+
+class IsAdminRole(BasePermission):
+    """Only admins can manage payment accounts (Telebirr, CBE, etc.)."""
+
+    message = "Only administrators can manage payment methods."
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        return user.is_superuser or getattr(user, "role", None) == "admin"

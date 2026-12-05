@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import NotificationBell from './NotificationBell';
@@ -16,6 +16,10 @@ const Navbar = () => {
   const dropdownRef = useRef(null);
 
   const loggedIn = Boolean(isAuthenticated && user);
+  const isStaff =
+    user?.role === 'digital_officer' ||
+    user?.role === 'admin' ||
+    user?.role === 'librarian';
 
   const handleLogout = () => {
     setDropdownOpen(false);
@@ -24,13 +28,11 @@ const Navbar = () => {
     navigate('/login');
   };
 
-  // Close menus on route change
   useEffect(() => {
     setDropdownOpen(false);
     setMobileOpen(false);
   }, [location.pathname]);
 
-  // Close profile dropdown on outside click
   useEffect(() => {
     const handler = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
@@ -40,6 +42,12 @@ const Navbar = () => {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // lock body scroll while mobile menu open
+  useEffect(() => {
+    document.body.style.overflow = mobileOpen ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [mobileOpen]);
 
   const ThemeToggle = () => (
     <button
@@ -53,48 +61,45 @@ const Navbar = () => {
     </button>
   );
 
-  const isStaff =
-    user?.role === 'digital_officer' ||
-    user?.role === 'admin' ||
-    user?.role === 'librarian';
+  const Brand = (
+    <Link className="navbar-brand" to="/">
+      <span className="navbar-logo">📚</span>
+      <span className="brand-text">
+        <strong>MAU Smart Library</strong>
+        <small>AI Based Library</small>
+      </span>
+    </Link>
+  );
 
   /* ================= LOGGED OUT ================= */
   if (!loggedIn) {
     return (
       <nav className="app-navbar">
         <div className="navbar-inner container">
-          <Link className="navbar-brand" to="/">
-            <span className="navbar-logo">📚</span>
-            <span className="brand-text">AI Based Library</span>
-          </Link>
+          {Brand}
 
-          {/* Mobile Actions (Theme + Hamburger) */}
           <div className="navbar-mobile-actions">
             <ThemeToggle />
             <button
               className="mobile-toggle"
               onClick={() => setMobileOpen((v) => !v)}
               aria-label="Toggle menu"
+              aria-expanded={mobileOpen}
             >
               <i className={`bi ${mobileOpen ? 'bi-x-lg' : 'bi-list'}`} />
             </button>
           </div>
 
-          {/* Menu (Desktop inline, Mobile dropdown) */}
           <div className={`navbar-menu ${mobileOpen ? 'open' : ''}`}>
-            {/* Desktop actions (visible on large screens) */}
-            <div className="navbar-actions d-none d-lg-flex">
+            {/* Desktop-only controls */}
+            <div className="navbar-actions d-none d-lg-flex align-items-center gap-2 ms-auto">
               <ThemeToggle />
-              <Link to="/login" className="btn btn-outline-light btn-sm">
-                Login
-              </Link>
-              <Link to="/register" className="btn btn-light btn-sm">
-                Register
-              </Link>
+              <Link to="/login" className="nav-btn nav-btn--ghost">Login</Link>
+              <Link to="/register" className="nav-btn nav-btn--solid">Register</Link>
             </div>
 
-            {/* Mobile actions inside the dropdown */}
-            <div className="navbar-mobile-user d-flex d-lg-none">
+            {/* Mobile-only links */}
+            <div className="navbar-mobile-user d-lg-none">
               <Link to="/login" className="nav-mobile-link">
                 <i className="bi bi-box-arrow-in-right me-2" /> Login
               </Link>
@@ -112,12 +117,8 @@ const Navbar = () => {
   return (
     <nav className="app-navbar">
       <div className="navbar-inner container">
-        <Link className="navbar-brand" to="/">
-          <span className="navbar-logo">📚</span>
-          <span className="brand-text">AI Based Library</span>
-        </Link>
+        {Brand}
 
-        {/* Mobile Actions (Theme + Hamburger) */}
         <div className="navbar-mobile-actions">
           <ThemeToggle />
           <button
@@ -130,20 +131,19 @@ const Navbar = () => {
           </button>
         </div>
 
-        {/* Menu (Desktop inline, Mobile dropdown) */}
         <div className={`navbar-menu ${mobileOpen ? 'open' : ''}`}>
           <ul className="navbar-links">
-            <li><Link to="/books">Books</Link></li>
-            <li><Link to="/borrowings">My Borrowings</Link></li>
-            <li><Link to="/digital">Digital</Link></li>
+            <li><NavLink to="/books">Books</NavLink></li>
+            <li><NavLink to="/borrowings">My Borrowings</NavLink></li>
+            <li><NavLink to="/digital">Digital</NavLink></li>
             {isStaff && (
-              <li><Link to="/digital-officer/dashboard">Digital Management</Link></li>
+              <li><NavLink to="/digital-officer/dashboard">Digital Management</NavLink></li>
             )}
             {user?.role === 'admin' && (
               <li>
-                <Link to="/users">
-                  <i className="bi bi-people me-1" />Users
-                </Link>
+                <NavLink to="/users">
+                  <i className="bi bi-people me-1" /> Users
+                </NavLink>
               </li>
             )}
           </ul>
@@ -154,25 +154,16 @@ const Navbar = () => {
               <i className="bi bi-person-circle me-2" />
               <span>{user?.first_name || user?.username}</span>
             </div>
-            <Link to="/profile">
-              <i className="bi bi-person me-2" />Profile
-            </Link>
-            <Link to="/notifications">
-              <i className="bi bi-bell me-2" />Notifications
-            </Link>
-            <Link to="/change-password">
-              <i className="bi bi-key me-2" />Change Password
-            </Link>
+            <Link to="/profile"><i className="bi bi-person me-2" /> Profile</Link>
+            <Link to="/notifications"><i className="bi bi-bell me-2" /> Notifications</Link>
+            <Link to="/change-password"><i className="bi bi-key me-2" /> Change Password</Link>
             <button className="logout-btn" onClick={handleLogout}>
-              <i className="bi bi-box-arrow-right me-2" />Logout
+              <i className="bi bi-box-arrow-right me-2" /> Logout
             </button>
           </div>
 
-          {/* Desktop right side */}
+          {/* Desktop right cluster */}
           <ul className="navbar-right">
-            <li className="d-none d-lg-flex">
-              <ThemeToggle />
-            </li>
             <li><NotificationBell /></li>
             <li className="profile-wrapper" ref={dropdownRef}>
               <button
@@ -180,8 +171,10 @@ const Navbar = () => {
                 onClick={() => setDropdownOpen((v) => !v)}
                 aria-expanded={dropdownOpen}
               >
-                <i className="bi bi-person-circle profile-icon" />
-                <span className="profile-name">
+                <span className="profile-avatar">
+                  {(user?.first_name || user?.username || '?').charAt(0)}
+                </span>
+                <span className="profile-name d-none d-md-inline">
                   {user?.first_name || user?.username}
                 </span>
                 <i className={`bi bi-chevron-down profile-chevron ${dropdownOpen ? 'up' : ''}`} />
@@ -191,30 +184,30 @@ const Navbar = () => {
                 <ul className="profile-dropdown">
                   <li>
                     <Link className="dropdown-item" to="/profile">
-                      <i className="bi bi-person me-2" />Profile
+                      <i className="bi bi-person me-2" /> Profile
                     </Link>
                   </li>
                   {isStaff && (
                     <li>
                       <Link className="dropdown-item" to="/digital-officer/dashboard">
-                        <i className="bi bi-cpu me-2" />Digital & Devices Dashboard
+                        <i className="bi bi-cpu me-2" /> Digital & Devices Dashboard
                       </Link>
                     </li>
                   )}
                   <li>
                     <Link className="dropdown-item" to="/notifications">
-                      <i className="bi bi-bell me-2" />Notifications
+                      <i className="bi bi-bell me-2" /> Notifications
                     </Link>
                   </li>
                   <li>
                     <Link className="dropdown-item" to="/change-password">
-                      <i className="bi bi-key me-2" />Change Password
+                      <i className="bi bi-key me-2" /> Change Password
                     </Link>
                   </li>
                   <li><hr className="dropdown-divider" /></li>
                   <li>
                     <button className="dropdown-item text-danger" onClick={handleLogout}>
-                      <i className="bi bi-box-arrow-right me-2" />Logout
+                      <i className="bi bi-box-arrow-right me-2" /> Logout
                     </button>
                   </li>
                 </ul>

@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
+import apiClient from '../../services/apiClient';
 import borrowingService from '../../services/borrowingService';
 import recommendationService from '../../services/recommendationService';
 import BorrowBookModal from '../borrowing/BorrowBookModal';
@@ -24,6 +25,13 @@ const BookDetails = () => {
   const [canBorrow, setCanBorrow] = useState(true);
   const [checkingBorrowStatus, setCheckingBorrowStatus] = useState(false);
   const [borrowingStatus, setBorrowingStatus] = useState(null);
+  const [activeSealLabel, setActiveSealLabel] = useState('MAU');
+
+  useEffect(() => {
+    apiClient.get('/books/seal/active/').then((res) => {
+      if (res.data?.short_label) setActiveSealLabel(res.data.short_label);
+    }).catch(() => {});
+  }, []);
 
   const [reviewText, setReviewText] = useState('');
   const [rating, setRating] = useState(5);
@@ -251,9 +259,10 @@ const BookDetails = () => {
 
   const isAvailable = availableCopies > 0;
   const isLoggedIn = Boolean(user && user.role !== 'guest');
+  const isPublicBook = book.access_type === 'public';
 
   const canUserBorrow =
-    isLoggedIn && isAvailable && canBorrow && !checkingBorrowStatus;
+    isLoggedIn && isAvailable && canBorrow && !checkingBorrowStatus && !isPublicBook;
 
   const averageRating = Number(
     book.average_rating ?? book.average_score ?? 0
@@ -346,6 +355,16 @@ const BookDetails = () => {
                   {book.category_name || 'Uncategorized'}
                 </span>
 
+                {isPublicBook ? (
+                  <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle me-2">
+                    <i className="bi bi-globe me-1"></i>Public (Open Access)
+                  </span>
+                ) : (
+                  <span className="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle me-2">
+                    <i className="bi bi-lock-fill me-1"></i>Private (Registered Users)
+                  </span>
+                )}
+
                 <span
                   className={`badge bg-${
                     isAvailable ? 'success' : 'danger'
@@ -353,6 +372,12 @@ const BookDetails = () => {
                 >
                   {isAvailable ? '✓ Available' : '✗ Unavailable'}
                 </span>
+
+                {book.is_watermarked && (
+                  <span className="badge bg-warning text-dark me-2">
+                    <i className="bi bi-award-fill me-1 text-primary"></i>{activeSealLabel} Sealed
+                  </span>
+                )}
 
                 {averageRating > 0 && (
                   <span className="badge bg-warning text-dark">
@@ -379,7 +404,12 @@ const BookDetails = () => {
 
                       <tr>
                         <td><strong>Year:</strong></td>
-                        <td>{book.publication_year || 'N/A'}</td>
+                        <td>{book.published_year || book.publication_year || 'N/A'}</td>
+                      </tr>
+
+                      <tr>
+                        <td><strong>Section:</strong></td>
+                        <td>{book.shelf_details?.section_name || book.section_name || 'General Section'}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -390,12 +420,17 @@ const BookDetails = () => {
                     <tbody>
                       <tr>
                         <td><strong>Pages:</strong></td>
-                        <td>{book.pages || 'N/A'}</td>
+                        <td>{book.pdf_page_count ? `${book.pdf_page_count} PDF pages` : (book.pages || 'N/A')}</td>
                       </tr>
 
                       <tr>
                         <td><strong>Edition:</strong></td>
                         <td>{book.edition || 'N/A'}</td>
+                      </tr>
+
+                      <tr>
+                        <td><strong>Shelf:</strong></td>
+                        <td>{book.shelf_details?.shelf_number ? `${book.shelf_details.shelf_number} (${book.shelf_details.label || ''})` : (book.shelf_number || 'Unassigned')}</td>
                       </tr>
 
                       <tr>
@@ -407,6 +442,13 @@ const BookDetails = () => {
                 </div>
 
               </div>
+
+              {isPublicBook && (
+                <div className="alert alert-info py-2">
+                  <i className="bi bi-info-circle me-2"></i>
+                  <strong>Open Access Title:</strong> Free to read online in the digital viewer. Physical borrowing is not permitted for public open access books.
+                </div>
+              )}
 
               {/* Availability */}
               <div

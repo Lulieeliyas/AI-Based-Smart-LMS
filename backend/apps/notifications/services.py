@@ -29,9 +29,10 @@ class NotificationService:
 
         notifications_created = 0
         for borrow in upcoming_due_borrowings:
-            message = f"Your borrowed book '{
-                borrow.book.title}' is due on {
-                borrow.due_date}. Please return it on time."
+            message = (
+                f"Your borrowed book '{borrow.book.title}' "
+                f"is due on {borrow.due_date}. Please return it on time."
+            )
             NotificationService.create_notification(
                 user=borrow.user,
                 type='borrow_due',
@@ -53,8 +54,10 @@ class NotificationService:
         notifications_created = 0
         for borrow in overdue_borrowings:
             days_overdue = (timezone.now().date() - borrow.due_date).days
-            message = f"Your borrowed book '{
-                borrow.book.title}' is {days_overdue} days overdue. Please return it immediately."
+            message = (
+                f"Your borrowed book '{borrow.book.title}' "
+                f"is {days_overdue} days overdue. Please return it immediately."
+            )
             NotificationService.create_notification(
                 user=borrow.user,
                 type='overdue',

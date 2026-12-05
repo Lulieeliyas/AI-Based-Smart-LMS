@@ -38,6 +38,7 @@ class BookIssuingDueDateTests(TestCase):
         return Book.objects.create(
             title="Test Borrowing Book",
             author="Test Author",
+            access_type=Book.AccessType.PRIVATE,
             total_copies=5,
             available_copies=5,
         )

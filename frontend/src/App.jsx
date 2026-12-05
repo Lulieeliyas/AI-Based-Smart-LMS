@@ -15,17 +15,30 @@ import ResetPasswordConfirm from './components/auth/ResetPasswordConfirm';
 import VerifyEmail from './components/auth/VerifyEmail';
 import ResetPasswordOTP from './components/auth/ResetPasswordOTP';
 import AccountCreatedSuccess from './components/auth/AccountCreatedSuccess';
-import Dashboard from './components/dashboard/Dashboard';
-import StudentDashboard from './components/dashboard/StudentDashboard';
-import LibrarianDashboard from './components/dashboard/LibrarianDashboard';
-import DigitalOfficerDashboard from "./pages/digital-officer/DigitalOfficerDashboard";
+
+// Books & Borrowing
+import ShelfManagement from './components/books/ShelfManagement';
+import LocationManager from './components/books/LocationManager';
 import BookList from './components/books/BookList';
 import BookDetails from './components/books/BookDetails';
 import BookManagement from './components/books/BookManagement';
 import BorrowHistory from './components/borrowing/BorrowHistory';
-import AllBorrowings from './components/borrowing/AllBorrowings';
+import BorrowingRecordsPage from './components/borrowing/BorrowingRecordsPage';
+
+// Fines & Payments (Fixed duplicate import)
 import FineManagement from './components/fines/FineManagement';
 import PaymentResult from './components/fines/PaymentResult';
+
+// Dashboards
+import Dashboard from './components/dashboard/Dashboard';
+import AdminDashboard from './components/dashboard/AdminDashboard';
+import StudentDashboard from './components/dashboard/StudentDashboard';
+import LibrarianDashboard from './components/dashboard/LibrarianDashboard';
+import AssignedStaffDashboard from './components/dashboard/AssignedStaffDashboard';
+import DigitalOfficerDashboard from "./pages/digital-officer/DigitalOfficerDashboard";
+import ExternalDashboardPage from "./pages/external-dashboard/ExternalDashboardPage";
+
+// Other
 import Recommendations from './components/recommendations/Recommendations';
 import DigitalResources from './components/digital/DigitalResources';
 import Reports from './components/reports/Reports';
@@ -40,6 +53,8 @@ import BackupManagement from './components/admin/BackupManagement';
 import RestoreLogs from './components/admin/RestoreLogs';
 import SystemSettings from './components/admin/SystemSettings';
 import AuditLogs from './components/admin/AuditLogs';
+
+// Styles
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './App.css';
@@ -58,6 +73,7 @@ function App() {
                     {showSidebar && <AdminSidebar user={user} expanded={sidebarExpanded} onToggle={toggleSidebar} />}
                     <main className="container flex-grow-1 mt-4 app-main-content">
                         <Routes>
+                            {/* Public & Auth Routes */}
                             <Route path="/" element={<RoleDashboard />} />
                             <Route path="/public" element={<PublicDashboard />} />
                             <Route path="/public/books" element={<PublicBooks />} />
@@ -69,32 +85,52 @@ function App() {
                             <Route path="/reset-password-otp" element={<ResetPasswordOTP />} />
                             <Route path="/verify-email" element={<VerifyEmail />} />
                             <Route path="/account-created" element={<AccountCreatedSuccess />} />
-                            <Route path="/admin/dashboard" element={<ProtectedRoute allowedRoles={['admin']}><Dashboard /></ProtectedRoute>} />
+
+                            {/* Dashboards */}
+                            <Route path="/admin/dashboard" element={<ProtectedRoute allowedRoles={['admin']}><AdminDashboard /></ProtectedRoute>} />
                             <Route path="/librarian/dashboard" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><LibrarianDashboard /></ProtectedRoute>} />
+                            <Route path="/external-dashboard" element={<ProtectedRoute><ExternalDashboardPage /></ProtectedRoute>} />
+                            <Route path="/external-dashboard/:slug" element={<ProtectedRoute><ExternalDashboardPage /></ProtectedRoute>} />
+                            <Route path="/assigned-staff/dashboard" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><AssignedStaffDashboard /></ProtectedRoute>} />
                             <Route path="/digital-officer/dashboard" element={<ProtectedRoute allowedRoles={['digital_officer', 'librarian', 'admin']}><DigitalOfficerDashboard /></ProtectedRoute>} />
                             <Route path="/staff/dashboard" element={<ProtectedRoute allowedRoles={['academic_staff', 'admin']}><Dashboard /></ProtectedRoute>} />
                             <Route path="/student/dashboard" element={<ProtectedRoute allowedRoles={['student', 'guest', 'admin']}><StudentDashboard /></ProtectedRoute>} />
-                            <Route path="/books/manage" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><BookManagement /></ProtectedRoute>} />
+                            <Route path="/dashboard" element={<ProtectedRoute><RoleDashboard /></ProtectedRoute>} />
+                            
+                            {/* Books & Locations */}
+                            <Route path="/books/manage" element={<ProtectedRoute allowedRoles={['librarian', 'admin']} requiredModule="book_management"><BookManagement /></ProtectedRoute>} />
                             <Route path="/books" element={<ProtectedRoute><BookList /></ProtectedRoute>} />
                             <Route path="/books/:id" element={<ProtectedRoute><BookDetails /></ProtectedRoute>} />
-                            <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+                            <Route path="/shelves" element={<ProtectedRoute allowedRoles={['librarian', 'admin']} requiredModule="shelving"><ShelfManagement /></ProtectedRoute>} />
+                            <Route path="/locations" element={<ProtectedRoute allowedRoles={['librarian', 'admin']} requiredModule="shelving"><LocationManager /></ProtectedRoute>} />
+                            
+                            {/* Borrowing */}
                             <Route path="/borrowings" element={<ProtectedRoute><BorrowHistory /></ProtectedRoute>} />
-                            <Route path="/borrowings/all" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><AllBorrowings /></ProtectedRoute>} />
+                            <Route path="/borrowings/all" element={<ProtectedRoute allowedRoles={['librarian', 'admin']} requiredModule="circulation"><BorrowingRecordsPage /></ProtectedRoute>} />
+                            
+                            {/* Fines & Payments */}
+                            <Route path="/fines" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'admin', 'librarian']}><FineManagement /></ProtectedRoute>} />
+                            <Route path="/payment-result" element={<ProtectedRoute><PaymentResult /></ProtectedRoute>} />
+                            
+                            {/* Misc */}
                             <Route path="/recommendations" element={<ProtectedRoute><Recommendations /></ProtectedRoute>} />
                             <Route path="/digital" element={<ProtectedRoute><DigitalResources /></ProtectedRoute>} />
-                            <Route path="/reports" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'librarian', 'admin']}><Reports /></ProtectedRoute>} />
+
+                            <Route path="/reports" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'librarian', 'admin']} requiredModule="reports"><Reports /></ProtectedRoute>} />
                             <Route path="/profile" element={<ProtectedRoute><UserProfile /></ProtectedRoute>} />
                             <Route path="/change-password" element={<ProtectedRoute><ChangePassword /></ProtectedRoute>} />
                             <Route path="/users" element={<ProtectedRoute allowedRoles={['admin', 'librarian']}><UserManagement /></ProtectedRoute>} />
                             <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
-                            <Route path="/fines" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'admin', 'librarian']}><FineManagement /></ProtectedRoute>} />
-                            <Route path="/payment-result" element={<ProtectedRoute><PaymentResult /></ProtectedRoute>} />
+                            
+                            {/* Admin Panels */}
                             <Route path="/admin/backups" element={<Navigate to="/admin/backups/history" replace />} />
                             <Route path="/admin/backups/create" element={<ProtectedRoute allowedRoles={['admin']}><BackupManagement view="create" /></ProtectedRoute>} />
                             <Route path="/admin/backups/history" element={<ProtectedRoute allowedRoles={['admin']}><BackupManagement view="history" /></ProtectedRoute>} />
                             <Route path="/admin/restores" element={<ProtectedRoute allowedRoles={['admin']}><RestoreLogs /></ProtectedRoute>} />
                             <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><SystemSettings /></ProtectedRoute>} />
                             <Route path="/admin/audit" element={<ProtectedRoute allowedRoles={['admin']}><AuditLogs /></ProtectedRoute>} />
+                            
+                            {/* Fallback */}
                             <Route path="*" element={<Navigate to="/" replace />} />
                         </Routes>
                     </main>

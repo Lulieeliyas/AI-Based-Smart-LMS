@@ -4,7 +4,7 @@ import logging
 import urllib.request
 from typing import Dict, Any, List, Optional
 from sklearn.metrics.pairwise import cosine_similarity
-
+from core.ai_services import gemini_client, GEMINI_MODEL
 from apps.books.models import Book
 from apps.ai_recommendations.services.content_based import content_recommender
 from apps.ai_recommendations.services.hybrid import get_accessible_book_ids
@@ -152,32 +152,18 @@ In 2 to 3 concise, encouraging sentences, recommend the 1 or 2 most suitable boo
         except Exception as e:
             logger.warning("Ollama librarian generation error: %s", e)
 
-    # Secondary LLM fallback: Google Gemini if GEMINI_API_KEY is configured
-    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not answer_text and gemini_key:
+    # Secondary LLM fallback: Google Gemini
+    if not answer_text and gemini_client:
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
-            payload = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.3, "maxOutputTokens": 160},
-            }
-            req = urllib.request.Request(                    # nosec B310
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
+            response = gemini_client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:    # nosec B310
-                data = json.loads(resp.read().decode("utf-8"))
-                answer_text = (
-                    data.get("candidates", [{}])[0]
-                    .get("content", {})
-                    .get("parts", [{}])[0]
-                    .get("text", "")
-                    .strip()
-                )
-                if answer_text:
-                    powered_by = "Google Gemini"
+
+            answer_text = (response.text or "").strip()
+
+            if answer_text:
+                powered_by = f"Google Gemini ({GEMINI_MODEL})"
         except Exception as e:
             logger.warning("Gemini librarian generation error: %s", e)
 

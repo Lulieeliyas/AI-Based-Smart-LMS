@@ -43,6 +43,14 @@ const fineService = {
 
   getPaymentHistory: () =>
     apiClient.get('/fines/payments/history/'),
+
+  uploadReceipt: (formData) =>
+    apiClient.post('/fines/payments/upload-receipt/', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+
+  reviewReceipt: (paymentId, data) =>
+    apiClient.post(`/fines/payments/${paymentId}/review-receipt/`, data),
 };
 
 export default fineService;

@@ -60,7 +60,7 @@ class BookAPITests(TestCase):
             f"/api/books/books/{self.private_book.id}/"
         )
 
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.status_code, 403)
 
     def test_student_can_view_books(self):
         self.client.force_authenticate(user=self.student)

@@ -1,11 +1,41 @@
+import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import externalDashboardService from '../../services/externalDashboardService';
 import PublicDashboard from '../public/PublicDashboard';
 
 const RoleDashboard = () => {
   const { user, isAuthenticated, loading } = useAuth();
+  const [externalTarget, setExternalTarget] = useState(null);
+  const [checkingExternal, setCheckingExternal] = useState(false);
 
-  if (loading) {
+  const role = String(user?.role || '').toLowerCase().trim();
+
+  useEffect(() => {
+    if (!isAuthenticated || !user || role === 'admin' || role === 'administrator' || role === 'guest') {
+      return;
+    }
+    let mounted = true;
+    setCheckingExternal(true);
+    externalDashboardService
+      .getMyExternalDashboards()
+      .then((res) => {
+        if (!mounted) return;
+        const data = res.data || {};
+        if (data.has_external_dashboard && data.default_external_dashboard?.external_url) {
+          setExternalTarget(data.default_external_dashboard.external_url);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setCheckingExternal(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isAuthenticated, user, role]);
+
+  if (loading || checkingExternal) {
     return <p>Loading your dashboard...</p>;
   }
 
@@ -14,7 +44,9 @@ const RoleDashboard = () => {
     return <PublicDashboard />;
   }
 
-  const role = String(user?.role || '').toLowerCase().trim();
+  if (externalTarget) {
+    return <Navigate to={externalTarget} replace />;
+  }
 
   switch (role) {
     case 'admin':

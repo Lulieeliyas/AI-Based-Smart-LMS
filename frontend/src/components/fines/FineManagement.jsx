@@ -1,13 +1,15 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../../hooks/useAuth';
 import fineService from '../../services/fineService';
 import borrowingService from '../../services/borrowingService';
 import userService from '../../services/userService';
+import paymentMethodService from '../../services/paymentMethodService';
 import './FineManagement.css';
 
 const TABS = ['Fines', 'Fine Reports', 'Extensions', 'Payment History'];
+const ADMIN_TABS = [...TABS, 'Payment Methods'];
 
 const getList = (response) => {
   const data = response?.data ?? response;
@@ -16,27 +18,14 @@ const getList = (response) => {
   return [];
 };
 
-const formatMoney = (amount) =>
-  `ETB ${Number(amount || 0).toFixed(2)}`;
-
-const formatDate = (date) =>
-  date ? new Date(date).toLocaleDateString() : '—';
+const formatMoney = (amount) => `ETB ${Number(amount || 0).toFixed(2)}`;
+const formatDate = (date) => (date ? new Date(date).toLocaleDateString() : '—');
 
 const getStatusClass = (status) => {
   const value = String(status || '').toLowerCase();
-
-  if (['paid', 'approved', 'verified', 'returned'].includes(value)) {
-    return 'success';
-  }
-
-  if (['rejected', 'cancelled', 'failed'].includes(value)) {
-    return 'danger';
-  }
-
-  if (['pending', 'overdue', 'partially_paid'].includes(value)) {
-    return 'warning';
-  }
-
+  if (['paid', 'approved', 'verified', 'returned'].includes(value)) return 'success';
+  if (['rejected', 'cancelled', 'failed'].includes(value)) return 'danger';
+  if (['pending', 'overdue', 'partially_paid'].includes(value)) return 'warning';
   return 'neutral';
 };
 
@@ -48,47 +37,54 @@ const Status = ({ value }) => (
 
 const FineManagement = () => {
   const { user } = useAuth();
-  const isLibrarian = user?.role === 'librarian';
+  const [searchParams] = useSearchParams();
+  const highlightedFineId = searchParams.get('fine_id') || '';
+  
+  const isAdmin = user?.role === 'admin';
+  const isLibrarian = user?.role === 'librarian' || isAdmin; 
+  const activeTabs = isAdmin ? ADMIN_TABS : TABS;
 
   const [activeTab, setActiveTab] = useState('Fines');
+  const [receiptForm, setReceiptForm] = useState({
+    fine_id: highlightedFineId,
+    amount: '',
+    reference: '',
+    receipt: null,
+    payment_method: '',
+  });
+  
   const [fines, setFines] = useState([]);
   const [reports, setReports] = useState([]);
   const [extensions, setExtensions] = useState([]);
   const [payments, setPayments] = useState([]);
   const [borrowings, setBorrowings] = useState([]);
   const [users, setUsers] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
 
   const [fineQuery, setFineQuery] = useState('');
   const [fineStatusFilter, setFineStatusFilter] = useState('all');
   const [showCreateFine, setShowCreateFine] = useState(false);
   const [createFineForm, setCreateFineForm] = useState({
-    user: '',
-    reason: 'damaged',
-    amount: '',
-    description: '',
-    payment_due_date: '',
+    user: '', reason: 'damaged', amount: '', description: '', payment_due_date: '',
   });
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [reportForm, setReportForm] = useState({
-    reason: 'damaged',
-    description: '',
-    borrow_record: '',
-    subject_user: '',
-    proposed_amount: '',
+    reason: 'damaged', description: '', borrow_record: '', subject_user: '', proposed_amount: '',
   });
 
   const [extensionForm, setExtensionForm] = useState({
-    fine: '',
-    reason: '',
-    requested_until: '',
+    fine: '', reason: '', requested_until: '',
+  });
+
+  const [pmForm, setPmForm] = useState({
+    id: null, name: '', code: '', account_number: '', account_holder: '', instructions: '', is_online_gateway: false, is_active: true, display_order: 0
   });
 
   const loadData = useCallback(async () => {
     setLoading(true);
-
     const requests = await Promise.allSettled([
       fineService.getFines(),
       fineService.getReports(),
@@ -96,36 +92,73 @@ const FineManagement = () => {
       fineService.getPaymentHistory(),
       isLibrarian ? borrowingService.getAllBorrowings() : borrowingService.getMyBorrowings(),
       ...(isLibrarian ? [userService.getUsers()] : []),
+      paymentMethodService.getPaymentMethods(),
+      ...(isAdmin ? [paymentMethodService.getPaymentMethods()] : []),
     ]);
 
     const setters = [
-      setFines,
-      setReports,
-      setExtensions,
-      setPayments,
-      setBorrowings,
+      setFines, setReports, setExtensions, setPayments, setBorrowings,
       ...(isLibrarian ? [setUsers] : []),
+      (data) => setPaymentMethods((prev) => {
+        return prev.length > 0 && isAdmin ? prev : data;
+      }),
+      ...(isAdmin ? [setPaymentMethods] : []),
     ];
 
     requests.forEach((result, index) => {
       if (result.status === 'fulfilled') {
         setters[index](getList(result.value));
       } else {
-        setters[index]([]);
+        if (index < setters.length) setters[index]([]);
         console.error('Fine Management API error:', result.reason);
       }
     });
 
-    if (requests.some((result) => result.status === 'rejected')) {
-      toast.error('Some information could not be loaded.');
-    }
-
     setLoading(false);
-  }, []);
+  }, [isLibrarian, isAdmin]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Auto-switch tab and pre-fill forms based on URL
+  useEffect(() => {
+    if (!highlightedFineId) return;
+
+    // If it's a librarian/admin, check if there is a pending report or receipt
+    if (isLibrarian) {
+      // Check reports
+      const pendingReport = reports.find(r => String(r.generated_fine) === String(highlightedFineId) && r.status === 'pending');
+      if (pendingReport) {
+        setActiveTab('Fine Reports');
+        return;
+      }
+      
+      // Check receipts
+      const pendingReceipt = payments.find(p => String(p.fine) === String(highlightedFineId) && p.status === 'pending' && p.provider === 'receipt');
+      if (pendingReceipt) {
+        setActiveTab('Payment History');
+        return;
+      }
+    }
+
+    // If student, pre-fill the receipt upload form
+    if (fines.length > 0) {
+      const target = fines.find((f) => String(f.id) === String(highlightedFineId));
+      if (target) {
+        setActiveTab('Fines');
+        setReceiptForm((prev) => ({
+          ...prev,
+          fine_id: String(target.id),
+          amount: prev.amount || String(target.outstanding_balance || ''),
+        }));
+        // Scroll to form
+        setTimeout(() => {
+          document.getElementById('upload-receipt-panel')?.scrollIntoView({ behavior: 'smooth' });
+        }, 500);
+      }
+    }
+  }, [highlightedFineId, fines, reports, payments, isLibrarian]);
 
   const availableFines = useMemo(
     () => fines.filter((fine) => Number(fine.outstanding_balance) > 0 && !['paid', 'waived'].includes(String(fine.status).toLowerCase())),
@@ -136,12 +169,7 @@ const FineManagement = () => {
     const q = fineQuery.trim().toLowerCase();
     return fines.filter((fine) => {
       const matchesStatus = fineStatusFilter === 'all' || String(fine.status).toLowerCase() === fineStatusFilter;
-      const matchesQuery =
-        !q ||
-        String(fine.user_username || '').toLowerCase().includes(q) ||
-        String(fine.reason || '').toLowerCase().includes(q) ||
-        String(fine.description || '').toLowerCase().includes(q) ||
-        String(fine.id).includes(q);
+      const matchesQuery = !q || String(fine.user_username || '').toLowerCase().includes(q) || String(fine.reason || '').toLowerCase().includes(q) || String(fine.description || '').toLowerCase().includes(q) || String(fine.id).includes(q);
       return matchesStatus && matchesQuery;
     });
   }, [fines, fineQuery, fineStatusFilter]);
@@ -149,20 +177,14 @@ const FineManagement = () => {
   const createFine = async (event) => {
     event.preventDefault();
     if (!createFineForm.user || !createFineForm.amount || !createFineForm.description.trim()) {
-      toast.error('Please fill in user, amount, and description.');
-      return;
+      toast.error('Please fill in user, amount, and description.'); return;
     }
     setSubmitting(true);
     try {
       const payload = {
-        user: createFineForm.user,
-        reason: createFineForm.reason,
-        amount: createFineForm.amount,
-        description: createFineForm.description.trim(),
+        user: createFineForm.user, reason: createFineForm.reason, amount: createFineForm.amount, description: createFineForm.description.trim(),
       };
-      if (createFineForm.payment_due_date) {
-        payload.payment_due_date = createFineForm.payment_due_date;
-      }
+      if (createFineForm.payment_due_date) payload.payment_due_date = createFineForm.payment_due_date;
       await fineService.createFine(payload);
       toast.success('Fine issued successfully.');
       setCreateFineForm({ user: '', reason: 'damaged', amount: '', description: '', payment_due_date: '' });
@@ -170,9 +192,7 @@ const FineManagement = () => {
       await loadData();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to issue fine.');
-    } finally {
-      setSubmitting(false);
-    }
+    } finally { setSubmitting(false); }
   };
 
   const waiveFine = async (fine) => {
@@ -185,45 +205,191 @@ const FineManagement = () => {
       await loadData();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to waive fine.');
-    } finally {
-      setSubmitting(false);
-    }
+    } finally { setSubmitting(false); }
   };
 
   const recordCashPayment = async (fine) => {
-    const amountInput = window.prompt(
-      `Record in-person payment for Fine #${fine.id} (Outstanding: ${formatMoney(fine.outstanding_balance)}):`,
-      String(fine.outstanding_balance)
-    );
+    const amountInput = window.prompt(`Record in-person payment for Fine #${fine.id} (Outstanding: ${formatMoney(fine.outstanding_balance)}):`, String(fine.outstanding_balance));
     if (amountInput === null) return;
     const reference = window.prompt('Optional receipt / reference number (leave blank to auto-generate):', '') ?? '';
     setSubmitting(true);
     try {
-      await fineService.recordManualPayment(fine.id, {
-        amount: amountInput.trim(),
-        reference: reference.trim(),
-      });
+      await fineService.recordManualPayment(fine.id, { amount: amountInput.trim(), reference: reference.trim() });
       toast.success(`Payment recorded for Fine #${fine.id}.`);
       await loadData();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to record payment.');
-    } finally {
-      setSubmitting(false);
-    }
+    } finally { setSubmitting(false); }
   };
 
-  const summary = useMemo(() => ({
-    total: fines.length,
-    paid: fines.filter((fine) => fine.status === 'paid').length,
-    outstanding: availableFines.length,
-    pendingReports: reports.filter(
-      (report) => report.status === 'pending'
-    ).length,
-  }), [fines, reports, availableFines]);
+  const submitReceiptUpload = async (event) => {
+    event.preventDefault();
+    if (!receiptForm.fine_id || !receiptForm.receipt) {
+      toast.error('Select a fine and attach your payment receipt file.'); return;
+    }
+    const formData = new FormData();
+    formData.append('fine_id', receiptForm.fine_id);
+    if (receiptForm.amount) formData.append('amount', receiptForm.amount);
+    if (receiptForm.reference.trim()) formData.append('reference', receiptForm.reference.trim());
+    if (receiptForm.payment_method) formData.append('payment_method', receiptForm.payment_method);
+    formData.append('receipt', receiptForm.receipt);
+
+    setSubmitting(true);
+    try {
+      await fineService.uploadReceipt(formData);
+      toast.success('Payment receipt uploaded! Awaiting librarian verification.');
+      setReceiptForm({ fine_id: '', amount: '', reference: '', receipt: null, payment_method: '' });
+      await loadData();
+      setActiveTab('Payment History');
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to upload receipt.');
+    } finally { setSubmitting(false); }
+  };
+
+  const reviewUploadedReceipt = async (payment, decision) => {
+    const note = window.prompt(`Enter note for ${decision} receipt (${payment.tx_ref}):`, decision === 'approved' ? 'Receipt verified' : 'Invalid or unclear receipt');
+    if (note === null) return;
+    setSubmitting(true);
+    try {
+      await fineService.reviewReceipt(payment.id, { decision, note: note.trim() });
+      toast.success(`Receipt ${decision}.`);
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to review receipt.');
+    } finally { setSubmitting(false); }
+  };
+
+  const payFine = async (fine) => {
+    if (!window.confirm(`Continue to pay ${formatMoney(fine.outstanding_balance)}?`)) return;
+    setSubmitting(true);
+    try {
+      const response = await fineService.initializePayment({ fine_id: fine.id });
+      const data = response?.data ?? response;
+      const checkoutUrl = data?.checkout_url || data?.payment?.checkout_url;
+      if (!checkoutUrl) {
+        toast.error('No payment checkout URL was returned.'); await loadData(); return;
+      }
+      window.location.assign(checkoutUrl);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Could not initialize payment.');
+    } finally { setSubmitting(false); }
+  };
+
+  const verifyPayment = async (payment) => {
+    if (!payment.tx_ref) {
+      toast.error('Transaction reference is missing.'); return;
+    }
+    setSubmitting(true);
+    try {
+      await fineService.verifyPayment({ tx_ref: payment.tx_ref });
+      toast.success('Payment verification completed.');
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Payment verification failed.');
+    } finally { setSubmitting(false); }
+  };
+
+  const handlePaymentMethodSubmit = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      if (pmForm.id) {
+        await paymentMethodService.updatePaymentMethod(pmForm.id, pmForm);
+        toast.success('Payment method updated.');
+      } else {
+        await paymentMethodService.createPaymentMethod(pmForm);
+        toast.success('Payment method created.');
+      }
+      setPmForm({ id: null, name: '', code: '', account_number: '', account_holder: '', instructions: '', is_online_gateway: false, is_active: true, display_order: 0 });
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to save payment method.');
+    } finally { setSubmitting(false); }
+  };
+
+  const editPaymentMethod = (pm) => setPmForm({ ...pm });
+  
+  const deletePaymentMethod = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this payment method?')) return;
+    setSubmitting(true);
+    try {
+      await paymentMethodService.deletePaymentMethod(id);
+      toast.success('Payment method deleted.');
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to delete payment method.');
+    } finally { setSubmitting(false); }
+  };
 
   const handleReportChange = (event) => {
     const { name, value } = event.target;
     setReportForm((previous) => ({ ...previous, [name]: value }));
+  };
+
+  const submitReport = async (event) => {
+    event.preventDefault();
+    if (!reportForm.description.trim()) {
+      toast.error('Enter a report description.'); return;
+    }
+    if (!isLibrarian && !reportForm.borrow_record) {
+      toast.error('Select a borrowing record.'); return;
+    }
+    if (isLibrarian && !reportForm.borrow_record && !reportForm.subject_user.trim()) {
+      toast.error('Enter a subject user ID or select a borrowing record.'); return;
+    }
+    const payload = {
+      reason: reportForm.reason,
+      description: reportForm.description.trim(),
+    };
+    if (reportForm.borrow_record) {
+      payload.borrow_record = reportForm.borrow_record;
+    } else if (isLibrarian) {
+      payload.subject_user = reportForm.subject_user.trim();
+    }
+    if (reportForm.proposed_amount !== '') {
+      payload.proposed_amount = reportForm.proposed_amount;
+    }
+    setSubmitting(true);
+    try {
+      await fineService.submitReport(payload);
+      toast.success('Fine report submitted successfully.');
+      setReportForm({ reason: 'damaged', description: '', borrow_record: '', subject_user: '', proposed_amount: '' });
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to submit report.');
+    } finally { setSubmitting(false); }
+  };
+
+  const reviewReport = async (report) => {
+    const decision = window.prompt('Enter approved or rejected:', 'approved');
+    if (!decision) return;
+    const normalized = decision.trim().toLowerCase();
+    if (!['approved', 'rejected'].includes(normalized)) {
+      toast.error('Enter approved or rejected.'); return;
+    }
+    const response = window.prompt('Enter your review response:');
+    if (!response?.trim()) {
+      toast.error('Review response is required.'); return;
+    }
+    const payload = {
+      decision: normalized,
+      librarian_response: response.trim(),
+    };
+    if (normalized === 'approved') {
+      const amount = window.prompt('Enter approved fine amount (ETB):', report.proposed_amount || '');
+      if (amount === null || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+        toast.error('Enter a valid positive amount.'); return;
+      }
+      payload.approved_amount = amount;
+    }
+    setSubmitting(true);
+    try {
+      await fineService.reviewReport(report.id, payload);
+      toast.success('Report reviewed successfully.');
+      await loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to review report.');
+    } finally { setSubmitting(false); }
   };
 
   const handleExtensionChange = (event) => {
@@ -231,310 +397,63 @@ const FineManagement = () => {
     setExtensionForm((previous) => ({ ...previous, [name]: value }));
   };
 
-  const submitReport = async (event) => {
-    event.preventDefault();
-
-    if (!reportForm.description.trim()) {
-      toast.error('Enter a report description.');
-      return;
-    }
-
-    if (!isLibrarian && !reportForm.borrow_record) {
-      toast.error('Select a borrowing record.');
-      return;
-    }
-
-    if (
-      isLibrarian &&
-      !reportForm.borrow_record &&
-      !reportForm.subject_user.trim()
-    ) {
-      toast.error('Enter a subject user ID or select a borrowing record.');
-      return;
-    }
-
-    const payload = {
-      reason: reportForm.reason,
-      description: reportForm.description.trim(),
-    };
-
-    if (reportForm.borrow_record) {
-      payload.borrow_record = reportForm.borrow_record;
-    } else if (isLibrarian) {
-      payload.subject_user = reportForm.subject_user.trim();
-    }
-
-    if (reportForm.proposed_amount !== '') {
-      payload.proposed_amount = reportForm.proposed_amount;
-    }
-
-    setSubmitting(true);
-
-    try {
-      await fineService.submitReport(payload);
-      toast.success('Fine report submitted successfully.');
-
-      setReportForm({
-        reason: 'damaged',
-        description: '',
-        borrow_record: '',
-        subject_user: '',
-        proposed_amount: '',
-      });
-
-      await loadData();
-    } catch (error) {
-      console.error(error);
-      toast.error(
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Failed to submit report.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const reviewReport = async (report) => {
-    const decision = window.prompt(
-      'Enter approved or rejected:',
-      'approved'
-    );
-
-    if (!decision) return;
-
-    const normalized = decision.trim().toLowerCase();
-
-    if (!['approved', 'rejected'].includes(normalized)) {
-      toast.error('Enter approved or rejected.');
-      return;
-    }
-
-    const response = window.prompt('Enter your review response:');
-
-    if (!response?.trim()) {
-      toast.error('Review response is required.');
-      return;
-    }
-
-    const payload = {
-      decision: normalized,
-      librarian_response: response.trim(),
-    };
-
-    if (normalized === 'approved') {
-      const amount = window.prompt(
-        'Enter approved fine amount (ETB):',
-        report.proposed_amount || ''
-      );
-
-      if (
-        amount === null ||
-        !Number.isFinite(Number(amount)) ||
-        Number(amount) <= 0
-      ) {
-        toast.error('Enter a valid positive amount.');
-        return;
-      }
-
-      payload.approved_amount = amount;
-    }
-
-    setSubmitting(true);
-
-    try {
-      await fineService.reviewReport(report.id, payload);
-      toast.success('Report reviewed successfully.');
-      await loadData();
-    } catch (error) {
-      console.error(error);
-      toast.error(
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Failed to review report.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const submitExtension = async (event) => {
     event.preventDefault();
-
-    if (
-      !extensionForm.fine ||
-      !extensionForm.reason.trim() ||
-      !extensionForm.requested_until
-    ) {
-      toast.error('Complete all extension request fields.');
-      return;
+    if (!extensionForm.fine || !extensionForm.reason.trim() || !extensionForm.requested_until) {
+      toast.error('Complete all extension request fields.'); return;
     }
-
     setSubmitting(true);
-
     try {
       await fineService.requestExtension({
         fine: extensionForm.fine,
         reason: extensionForm.reason.trim(),
         requested_until: extensionForm.requested_until,
       });
-
       toast.success('Extension request submitted.');
-
-      setExtensionForm({
-        fine: '',
-        reason: '',
-        requested_until: '',
-      });
-
+      setExtensionForm({ fine: '', reason: '', requested_until: '' });
       await loadData();
     } catch (error) {
-      console.error(error);
-      toast.error(
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Failed to submit extension request.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
+      toast.error(error.response?.data?.detail || 'Failed to submit extension request.');
+    } finally { setSubmitting(false); }
   };
 
   const reviewExtension = async (extension) => {
-    const decision = window.prompt(
-      'Enter approved or rejected:',
-      'approved'
-    );
-
+    const decision = window.prompt('Enter approved or rejected:', 'approved');
     if (!decision) return;
-
     const normalized = decision.trim().toLowerCase();
-
     if (!['approved', 'rejected'].includes(normalized)) {
-      toast.error('Enter approved or rejected.');
-      return;
+      toast.error('Enter approved or rejected.'); return;
     }
-
     const note = window.prompt('Enter your decision note:');
-
     if (!note?.trim()) {
-      toast.error('Decision note is required.');
-      return;
+      toast.error('Decision note is required.'); return;
     }
-
     const payload = {
       decision: normalized,
       decision_note: note.trim(),
     };
-
     if (normalized === 'approved') {
-      const approvedUntil = window.prompt(
-        'Approved until (YYYY-MM-DD). Leave blank to use the requested date:',
-        extension.requested_until || ''
-      );
-
+      const approvedUntil = window.prompt('Approved until (YYYY-MM-DD). Leave blank to use the requested date:', extension.requested_until || '');
       if (approvedUntil === null) return;
-
-      if (approvedUntil.trim()) {
-        payload.approved_until = approvedUntil.trim();
-      }
+      if (approvedUntil.trim()) payload.approved_until = approvedUntil.trim();
     }
-
     setSubmitting(true);
-
     try {
       await fineService.reviewExtension(extension.id, payload);
       toast.success('Extension request reviewed.');
       await loadData();
     } catch (error) {
-      console.error(error);
-      toast.error(
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Failed to review extension.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
+      toast.error(error.response?.data?.detail || 'Failed to review extension.');
+    } finally { setSubmitting(false); }
   };
 
-  const payFine = async (fine) => {
-    if (!window.confirm(
-      `Continue to pay ${formatMoney(fine.outstanding_balance)}?`
-    )) return;
-
-    setSubmitting(true);
-
-    try {
-      const response = await fineService.initializePayment({
-        fine_id: fine.id,
-      });
-
-      const data = response?.data ?? response;
-      const checkoutUrl =
-        data?.checkout_url || data?.payment?.checkout_url;
-
-      if (!checkoutUrl) {
-        toast.error('No payment checkout URL was returned.');
-        await loadData();
-        return;
-      }
-
-      window.location.assign(checkoutUrl);
-    } catch (error) {
-      console.error(error);
-      toast.error(
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Could not initialize payment.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const verifyPayment = async (payment) => {
-    if (!payment.tx_ref) {
-      toast.error('Transaction reference is missing.');
-      return;
-    }
-
-    setSubmitting(true);
-
-    try {
-      await fineService.verifyPayment({ tx_ref: payment.tx_ref });
-      toast.success('Payment verification completed.');
-      await loadData();
-    } catch (error) {
-      console.error(error);
-      toast.error(
-        error.response?.data?.detail ||
-        error.response?.data?.message ||
-        'Payment verification failed.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const renderTable = (headers, rows, emptyMessage, emptyColSpan) => (
     <div className="fm-table-wrapper">
       <table className="fm-table">
-        <thead>
-          <tr>
-            {headers.map((header) => (
-              <th key={header}>{header}</th>
-            ))}
-          </tr>
-        </thead>
+        <thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead>
         <tbody>
-          {rows.length > 0 ? rows : (
-            <tr>
-              <td colSpan={emptyColSpan} className="fm-empty">
-                {emptyMessage}
-              </td>
-            </tr>
-          )}
+          {rows.length > 0 ? rows : <tr><td colSpan={emptyColSpan} className="fm-empty">{emptyMessage}</td></tr>}
         </tbody>
       </table>
     </div>
@@ -545,34 +464,13 @@ const FineManagement = () => {
       <div className="fm-panel" style={{ marginBottom: '1rem' }}>
         <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center">
           <div className="d-flex flex-wrap gap-2 flex-grow-1">
-            <input
-              type="text"
-              className="form-control"
-              style={{ maxWidth: 280 }}
-              placeholder="Search user, reason, or fine #..."
-              value={fineQuery}
-              onChange={(e) => setFineQuery(e.target.value)}
-            />
-            <select
-              className="form-select"
-              style={{ maxWidth: 180 }}
-              value={fineStatusFilter}
-              onChange={(e) => setFineStatusFilter(e.target.value)}
-            >
-              <option value="all">All statuses</option>
-              <option value="unpaid">Unpaid</option>
-              <option value="partially_paid">Partially Paid</option>
-              <option value="paid">Paid</option>
-              <option value="waived">Waived</option>
-              <option value="disputed">Disputed</option>
+            <input type="text" className="form-control" style={{ maxWidth: 280 }} placeholder="Search user, reason, or fine #..." value={fineQuery} onChange={(e) => setFineQuery(e.target.value)} />
+            <select className="form-select" style={{ maxWidth: 180 }} value={fineStatusFilter} onChange={(e) => setFineStatusFilter(e.target.value)}>
+              <option value="all">All statuses</option><option value="unpaid">Unpaid</option><option value="partially_paid">Partially Paid</option><option value="paid">Paid</option><option value="waived">Waived</option><option value="disputed">Disputed</option>
             </select>
           </div>
           {isLibrarian && (
-            <button
-              type="button"
-              className="fm-button"
-              onClick={() => setShowCreateFine((prev) => !prev)}
-            >
+            <button type="button" className="fm-button" onClick={() => setShowCreateFine((prev) => !prev)}>
               {showCreateFine ? 'Cancel' : '+ Issue Fine'}
             </button>
           )}
@@ -580,81 +478,22 @@ const FineManagement = () => {
 
         {isLibrarian && showCreateFine && (
           <form onSubmit={createFine} className="fm-form mt-3 pt-3 border-top">
-            <div className="fm-field">
-              <label>Member</label>
-              <select
-                value={createFineForm.user}
-                onChange={(e) => setCreateFineForm((p) => ({ ...p, user: e.target.value }))}
-                required
-              >
-                <option value="">Select member</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.username} ({u.role})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="fm-field">
-              <label>Reason</label>
-              <select
-                value={createFineForm.reason}
-                onChange={(e) => setCreateFineForm((p) => ({ ...p, reason: e.target.value }))}
-              >
-                <option value="damaged">Damaged Book</option>
-                <option value="lost">Lost Book</option>
-                <option value="overdue">Overdue</option>
-                <option value="other">Other Penalty</option>
-              </select>
-            </div>
-            <div className="fm-field">
-              <label>Amount (ETB)</label>
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={createFineForm.amount}
-                onChange={(e) => setCreateFineForm((p) => ({ ...p, amount: e.target.value }))}
-                required
-              />
-            </div>
-            <div className="fm-field">
-              <label>Payment Due Date</label>
-              <input
-                type="date"
-                value={createFineForm.payment_due_date}
-                onChange={(e) => setCreateFineForm((p) => ({ ...p, payment_due_date: e.target.value }))}
-              />
-            </div>
-            <div className="fm-field full-width">
-              <label>Description</label>
-              <textarea
-                value={createFineForm.description}
-                onChange={(e) => setCreateFineForm((p) => ({ ...p, description: e.target.value }))}
-                placeholder="Reason and details for issuing this fine..."
-                required
-              />
-            </div>
-            <div className="fm-field full-width">
-              <button className="fm-button" disabled={submitting}>
-                Create &amp; Notify Member
-              </button>
-            </div>
+            <div className="fm-field"><label>Member</label><select value={createFineForm.user} onChange={(e) => setCreateFineForm((p) => ({ ...p, user: e.target.value }))} required><option value="">Select member</option>{users.map((u) => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}</select></div>
+            <div className="fm-field"><label>Reason</label><select value={createFineForm.reason} onChange={(e) => setCreateFineForm((p) => ({ ...p, reason: e.target.value }))}><option value="damaged">Damaged Book</option><option value="lost">Lost Book</option><option value="overdue">Overdue</option><option value="other">Other Penalty</option></select></div>
+            <div className="fm-field"><label>Amount (ETB)</label><input type="number" min="0.01" step="0.01" value={createFineForm.amount} onChange={(e) => setCreateFineForm((p) => ({ ...p, amount: e.target.value }))} required /></div>
+            <div className="fm-field"><label>Payment Due Date</label><input type="date" value={createFineForm.payment_due_date} onChange={(e) => setCreateFineForm((p) => ({ ...p, payment_due_date: e.target.value }))} /></div>
+            <div className="fm-field full-width"><label>Description</label><textarea value={createFineForm.description} onChange={(e) => setCreateFineForm((p) => ({ ...p, description: e.target.value }))} placeholder="Reason and details..." required /></div>
+            <div className="fm-field full-width"><button className="fm-button" disabled={submitting}>Create &amp; Notify Member</button></div>
           </form>
         )}
       </div>
 
       {renderTable(
-        [
-          'User', 'Reason', 'Amount', 'Paid',
-          'Balance', 'Due Date', 'Status', 'Action',
-        ],
+        ['User', 'Reason', 'Amount', 'Paid', 'Balance', 'Due Date', 'Status', 'Action'],
         filteredFines.map((fine) => {
-          const isOpen =
-            Number(fine.outstanding_balance) > 0 &&
-            !['paid', 'waived'].includes(String(fine.status).toLowerCase());
+          const isOpen = Number(fine.outstanding_balance) > 0 && !['paid', 'waived'].includes(String(fine.status).toLowerCase());
           return (
-            <tr key={fine.id}>
+            <tr key={fine.id} style={{ backgroundColor: String(fine.id) === String(highlightedFineId) ? '#f0f8ff' : 'transparent' }}>
               <td>{fine.user_username || fine.user || '—'}</td>
               <td>{fine.reason}</td>
               <td>{formatMoney(fine.amount)}</td>
@@ -665,31 +504,18 @@ const FineManagement = () => {
               <td>
                 <div className="d-flex flex-wrap gap-1">
                   {!isLibrarian && isOpen && (
-                    <button
-                      className="fm-action"
-                      onClick={() => payFine(fine)}
-                      disabled={submitting}
-                    >
-                      Pay with Chapa
-                    </button>
+                    <>
+                      <button className="fm-action" onClick={() => payFine(fine)} disabled={submitting}>Pay with Chapa</button>
+                      <button className="fm-action" style={{ backgroundColor: '#0d9488' }} onClick={() => {
+                        setReceiptForm((prev) => ({ ...prev, fine_id: String(fine.id), amount: String(fine.outstanding_balance || '') }));
+                        document.getElementById('upload-receipt-panel')?.scrollIntoView({ behavior: 'smooth' });
+                      }} disabled={submitting}>Upload Receipt</button>
+                    </>
                   )}
                   {isLibrarian && isOpen && (
                     <>
-                      <button
-                        className="fm-action"
-                        onClick={() => recordCashPayment(fine)}
-                        disabled={submitting}
-                      >
-                        Record Cash
-                      </button>
-                      <button
-                        className="fm-action"
-                        style={{ backgroundColor: '#6c757d' }}
-                        onClick={() => waiveFine(fine)}
-                        disabled={submitting}
-                      >
-                        Waive
-                      </button>
+                      <button className="fm-action" onClick={() => recordCashPayment(fine)} disabled={submitting}>Record Cash</button>
+                      <button className="fm-action" style={{ backgroundColor: '#6c757d' }} onClick={() => waiveFine(fine)} disabled={submitting}>Waive</button>
                     </>
                   )}
                 </div>
@@ -702,56 +528,53 @@ const FineManagement = () => {
       )}
 
       {!isLibrarian && availableFines.length > 0 && (
-        <form onSubmit={submitExtension} className="fm-panel">
-          <h3>Request Fine Extension</h3>
-
+        <form id="upload-receipt-panel" onSubmit={submitReceiptUpload} className="fm-panel">
+          <h3>Upload Payment Receipt</h3>
+          <p className="text-muted small mb-3">Already paid via Chapa, Telebirr, CBE, or bank transfer? Upload your receipt below for librarian confirmation.</p>
           <div className="fm-form">
             <div className="fm-field">
               <label>Select Fine</label>
-              <select
-                value={extensionForm.fine}
-                onChange={(event) => setExtensionForm((previous) => ({
-                  ...previous,
-                  fine: event.target.value,
-                }))}
-                required
-              >
+              <select value={receiptForm.fine_id} onChange={(e) => {
+                const selected = availableFines.find((f) => String(f.id) === e.target.value);
+                setReceiptForm((prev) => ({ ...prev, fine_id: e.target.value, amount: selected ? String(selected.outstanding_balance) : prev.amount }));
+              }} required>
                 <option value="">Select a fine</option>
-                {availableFines.map((fine) => (
-                  <option key={fine.id} value={fine.id}>
-                    {fine.reason} — {formatMoney(fine.outstanding_balance)}
-                  </option>
+                {availableFines.map((fine) => <option key={fine.id} value={fine.id}>Fine #{fine.id} ({fine.reason}) — {formatMoney(fine.outstanding_balance)}</option>)}
+              </select>
+            </div>
+            
+            <div className="fm-field">
+              <label>Payment Method Used</label>
+              <select value={receiptForm.payment_method} onChange={(e) => setReceiptForm((p) => ({ ...p, payment_method: e.target.value }))}>
+                <option value="">Select a method (optional)</option>
+                {paymentMethods.filter(pm => pm.is_active).map((pm) => (
+                  <option key={pm.id} value={pm.id}>{pm.name} {pm.account_number ? `(${pm.account_number})` : ''}</option>
                 ))}
               </select>
             </div>
 
+            <div className="fm-field"><label>Amount Paid (ETB)</label><input type="number" min="0.01" step="0.01" value={receiptForm.amount} onChange={(e) => setReceiptForm((p) => ({ ...p, amount: e.target.value }))} placeholder="Enter amount" required /></div>
+            <div className="fm-field"><label>Transaction / Receipt Reference (Optional)</label><input type="text" value={receiptForm.reference} onChange={(e) => setReceiptForm((p) => ({ ...p, reference: e.target.value }))} placeholder="e.g. FT2611..." /></div>
+            <div className="fm-field"><label>Receipt File (Image or PDF)</label><input type="file" accept="image/*,application/pdf" onChange={(e) => setReceiptForm((p) => ({ ...p, receipt: e.target.files?.[0] || null }))} required /></div>
+            <div className="fm-field full-width"><button className="fm-button" disabled={submitting}>{submitting ? 'Uploading...' : 'Submit Payment Receipt'}</button></div>
+          </div>
+        </form>
+      )}
+
+      {!isLibrarian && availableFines.length > 0 && (
+        <form onSubmit={submitExtension} className="fm-panel">
+          <h3>Request Fine Extension</h3>
+          <div className="fm-form">
             <div className="fm-field">
-              <label>Requested New Due Date</label>
-              <input
-                type="date"
-                name="requested_until"
-                value={extensionForm.requested_until}
-                onChange={handleExtensionChange}
-                min={new Date().toLocaleDateString('en-CA')}
-                required
-              />
+              <label>Select Fine</label>
+              <select value={extensionForm.fine} onChange={(event) => setExtensionForm((previous) => ({ ...previous, fine: event.target.value }))} required>
+                <option value="">Select a fine</option>
+                {availableFines.map((fine) => <option key={fine.id} value={fine.id}>{fine.reason} — {formatMoney(fine.outstanding_balance)}</option>)}
+              </select>
             </div>
-
-            <div className="fm-field full-width">
-              <label>Reason for Extension</label>
-              <textarea
-                name="reason"
-                value={extensionForm.reason}
-                onChange={handleExtensionChange}
-                required
-              />
-            </div>
-
-            <div className="fm-field full-width">
-              <button className="fm-button" disabled={submitting}>
-                Submit Extension Request
-              </button>
-            </div>
+            <div className="fm-field"><label>Requested New Due Date</label><input type="date" name="requested_until" value={extensionForm.requested_until} onChange={handleExtensionChange} min={new Date().toLocaleDateString('en-CA')} required /></div>
+            <div className="fm-field full-width"><label>Reason for Extension</label><textarea name="reason" value={extensionForm.reason} onChange={handleExtensionChange} required /></div>
+            <div className="fm-field full-width"><button className="fm-button" disabled={submitting}>Submit Extension Request</button></div>
           </div>
         </form>
       )}
@@ -762,99 +585,50 @@ const FineManagement = () => {
     <>
       <form onSubmit={submitReport} className="fm-panel">
         <h3>Submit Fine Report</h3>
-
         <div className="fm-form">
           <div className="fm-field">
             <label>Report Reason</label>
-            <select
-              name="reason"
-              value={reportForm.reason}
-              onChange={handleReportChange}
-            >
+            <select name="reason" value={reportForm.reason} onChange={handleReportChange}>
               <option value="damaged">Damaged Book</option>
               <option value="lost">Lost Book</option>
               <option value="other">Other</option>
             </select>
           </div>
-
           <div className="fm-field">
             <label>Borrowing Record {isLibrarian ? '(optional)' : ''}</label>
-            <select
-              name="borrow_record"
-              value={reportForm.borrow_record}
-              onChange={handleReportChange}
-              required={!isLibrarian}
-            >
+            <select name="borrow_record" value={reportForm.borrow_record} onChange={handleReportChange} required={!isLibrarian}>
               <option value="">Select borrowing record</option>
               {borrowings.map((record) => (
-                <option key={record.id} value={record.id}>
-                  {record.book?.title || record.book_title || 'Book'} — {record.id}
-                </option>
+                <option key={record.id} value={record.id}>{record.book?.title || record.book_title || 'Book'} — {record.id}</option>
               ))}
             </select>
           </div>
-
           {isLibrarian && (
             <div className="fm-field full-width">
               <label>Subject User ID (if no borrowing record)</label>
-              <input
-                name="subject_user"
-                value={reportForm.subject_user}
-                onChange={handleReportChange}
-                placeholder="Enter user ID"
-              />
+              <input name="subject_user" value={reportForm.subject_user} onChange={handleReportChange} placeholder="Enter user ID" />
             </div>
           )}
-
           <div className="fm-field full-width">
             <label>Description</label>
-            <textarea
-              name="description"
-              value={reportForm.description}
-              onChange={handleReportChange}
-              placeholder="Describe the damaged or lost book..."
-              required
-            />
+            <textarea name="description" value={reportForm.description} onChange={handleReportChange} placeholder="Describe the damaged or lost book..." required />
           </div>
-
           <div className="fm-field">
             <label>Proposed Amount (ETB)</label>
-            <input
-              type="number"
-              name="proposed_amount"
-              value={reportForm.proposed_amount}
-              onChange={handleReportChange}
-              min="0.01"
-              step="0.01"
-              placeholder="Optional"
-            />
+            <input type="number" name="proposed_amount" value={reportForm.proposed_amount} onChange={handleReportChange} min="0.01" step="0.01" placeholder="Optional" />
           </div>
-
           <div className="fm-field full-width">
-            <span className="fm-help">
-              Evidence file upload is not included in this version.
-            </span>
-          </div>
-
-          <div className="fm-field full-width">
-            <button className="fm-button" disabled={submitting}>
-              Submit Fine Report
-            </button>
+            <button className="fm-button" disabled={submitting}>Submit Fine Report</button>
           </div>
         </div>
       </form>
 
       <section className="fm-panel">
         <h3>Fine Reports</h3>
-
         {renderTable(
-          [
-            'Reported By', 'User', 'Reason',
-            'Description', 'Proposed Amount', 'Status',
-            ...(isLibrarian ? ['Action'] : []),
-          ],
+          ['Reported By', 'User', 'Reason', 'Description', 'Proposed Amount', 'Status', ...(isLibrarian ? ['Action'] : [])],
           reports.map((report) => (
-            <tr key={report.id}>
+            <tr key={report.id} style={{ backgroundColor: String(report.generated_fine) === String(highlightedFineId) ? '#f0f8ff' : 'transparent' }}>
               <td>{report.reported_by_username || '—'}</td>
               <td>{report.subject_user_username || '—'}</td>
               <td>{report.reason}</td>
@@ -864,13 +638,7 @@ const FineManagement = () => {
               {isLibrarian && (
                 <td>
                   {String(report.status).toLowerCase() === 'pending' && (
-                    <button
-                      className="fm-action"
-                      onClick={() => reviewReport(report)}
-                      disabled={submitting}
-                    >
-                      Review
-                    </button>
+                    <button className="fm-action" onClick={() => reviewReport(report)} disabled={submitting}>Review</button>
                   )}
                 </td>
               )}
@@ -886,13 +654,8 @@ const FineManagement = () => {
   const renderExtensions = () => (
     <section className="fm-panel">
       <h3>Fine Extension Requests</h3>
-
       {renderTable(
-        [
-          'Fine', 'Requested By', 'Reason',
-          'Requested Until', 'Status',
-          ...(isLibrarian ? ['Action'] : []),
-        ],
+        ['Fine', 'Requested By', 'Reason', 'Requested Until', 'Status', ...(isLibrarian ? ['Action'] : [])],
         extensions.map((extension) => (
           <tr key={extension.id}>
             <td>{extension.fine_reason || extension.fine}</td>
@@ -903,13 +666,7 @@ const FineManagement = () => {
             {isLibrarian && (
               <td>
                 {String(extension.status).toLowerCase() === 'pending' && (
-                  <button
-                    className="fm-action"
-                    onClick={() => reviewExtension(extension)}
-                    disabled={submitting}
-                  >
-                    Review
-                  </button>
+                  <button className="fm-action" onClick={() => reviewExtension(extension)} disabled={submitting}>Review</button>
                 )}
               </td>
             )}
@@ -924,94 +681,100 @@ const FineManagement = () => {
   const renderPayments = () => (
     <section className="fm-panel">
       <h3>Payment History</h3>
-
       {renderTable(
-        [
-          'Transaction Reference', 'Fine', 'Amount',
-          'Provider', 'Date', 'Status', 'Action',
-        ],
-        payments.map((payment) => (
-          <tr key={payment.id}>
-            <td>{payment.tx_ref || '—'}</td>
-            <td>{payment.fine_reason || payment.fine || '—'}</td>
-            <td>{formatMoney(payment.amount)}</td>
-            <td>{payment.provider || 'Chapa'}</td>
-            <td>{formatDate(payment.created_at)}</td>
-            <td><Status value={payment.status} /></td>
-            <td>
-              {String(payment.status).toLowerCase() === 'pending' && (
-                <button
-                  className="fm-action"
-                  onClick={() => verifyPayment(payment)}
-                  disabled={submitting}
-                >
-                  Verify
-                </button>
-              )}
-            </td>
-          </tr>
-        )),
+        ['Transaction Reference', 'Fine', 'Amount', 'Provider', 'Receipt', 'Date', 'Status', 'Action'],
+        payments.map((payment) => {
+          const isPending = String(payment.status).toLowerCase() === 'pending';
+          const isReceipt = String(payment.provider).toLowerCase() === 'receipt';
+          return (
+            <tr key={payment.id} style={{ backgroundColor: String(payment.fine) === String(highlightedFineId) ? '#f0f8ff' : 'transparent' }}>
+              <td>{payment.tx_ref || '—'}</td>
+              <td>{payment.fine_reason || payment.fine || '—'}</td>
+              <td>{formatMoney(payment.amount)}</td>
+              <td>{payment.payment_method_name || payment.provider || 'Chapa'}</td>
+              <td>{payment.receipt ? <a href={payment.receipt} target="_blank" rel="noopener noreferrer" className="text-primary text-decoration-underline">View Receipt</a> : '—'}</td>
+              <td>{formatDate(payment.created_at)}</td>
+              <td><Status value={payment.status} /></td>
+              <td>
+                <div className="d-flex flex-wrap gap-1">
+                  {isPending && !isReceipt && <button className="fm-action" onClick={() => verifyPayment(payment)} disabled={submitting}>Verify</button>}
+                  {isLibrarian && isPending && isReceipt && (
+                    <>
+                      <button className="fm-action" onClick={() => reviewUploadedReceipt(payment, 'approved')} disabled={submitting}>Approve</button>
+                      <button className="fm-action" style={{ backgroundColor: '#dc2626' }} onClick={() => reviewUploadedReceipt(payment, 'rejected')} disabled={submitting}>Reject</button>
+                    </>
+                  )}
+                </div>
+              </td>
+            </tr>
+          );
+        }),
         'No payment history found.',
-        7
+        8
       )}
     </section>
   );
 
-  if (loading) {
-    return (
-      <div className="fine-management">
-        <div className="fm-loading">Loading Fine Management...</div>
-      </div>
-    );
-  }
+  const renderPaymentMethods = () => (
+    <section className="fm-panel">
+      <h3>Manage Payment Methods</h3>
+      <p className="text-muted">Create and manage the bank/wallet accounts that users can pay into.</p>
+      
+      <form onSubmit={handlePaymentMethodSubmit} className="fm-form mb-4 bg-light p-3 rounded border">
+        <h5>{pmForm.id ? 'Edit Payment Method' : 'Create New Method'}</h5>
+        <div className="row g-3 mt-1">
+          <div className="col-md-6"><label>Name (e.g., CBE, Telebirr)</label><input className="form-control" value={pmForm.name} onChange={(e) => setPmForm(p => ({...p, name: e.target.value}))} required /></div>
+          <div className="col-md-6"><label>Code (e.g., cbe, telebirr)</label><input className="form-control" value={pmForm.code} onChange={(e) => setPmForm(p => ({...p, code: e.target.value}))} required /></div>
+          <div className="col-md-6"><label>Account Number</label><input className="form-control" value={pmForm.account_number} onChange={(e) => setPmForm(p => ({...p, account_number: e.target.value}))} /></div>
+          <div className="col-md-6"><label>Account Holder</label><input className="form-control" value={pmForm.account_holder} onChange={(e) => setPmForm(p => ({...p, account_holder: e.target.value}))} /></div>
+          <div className="col-12"><label>Instructions</label><textarea className="form-control" value={pmForm.instructions} onChange={(e) => setPmForm(p => ({...p, instructions: e.target.value}))} /></div>
+          <div className="col-md-4"><div className="form-check"><input className="form-check-input" type="checkbox" checked={pmForm.is_active} onChange={(e) => setPmForm(p => ({...p, is_active: e.target.checked}))} /><label className="form-check-label">Active</label></div></div>
+          <div className="col-md-4"><div className="form-check"><input className="form-check-input" type="checkbox" checked={pmForm.is_online_gateway} onChange={(e) => setPmForm(p => ({...p, is_online_gateway: e.target.checked}))} /><label className="form-check-label">Online Gateway</label></div></div>
+          <div className="col-md-4"><label>Display Order</label><input type="number" className="form-control" value={pmForm.display_order} onChange={(e) => setPmForm(p => ({...p, display_order: e.target.value}))} /></div>
+        </div>
+        <div className="mt-3">
+          <button type="submit" className="fm-button" disabled={submitting}>{pmForm.id ? 'Update' : 'Create'}</button>
+          {pmForm.id && <button type="button" className="fm-button ms-2 bg-secondary" onClick={() => setPmForm({ id: null, name: '', code: '', account_number: '', account_holder: '', instructions: '', is_online_gateway: false, is_active: true, display_order: 0 })}>Cancel</button>}
+        </div>
+      </form>
+
+      {renderTable(
+        ['Name', 'Code', 'Account No.', 'Status', 'Order', 'Actions'],
+        paymentMethods.map((pm) => (
+          <tr key={pm.id}>
+            <td>{pm.name}</td>
+            <td>{pm.code}</td>
+            <td>{pm.account_number || '—'}</td>
+            <td>{pm.is_active ? <span className="text-success">Active</span> : <span className="text-danger">Inactive</span>}</td>
+            <td>{pm.display_order}</td>
+            <td>
+              <button className="fm-action me-1" onClick={() => editPaymentMethod(pm)}>Edit</button>
+              <button className="fm-action bg-danger" onClick={() => deletePaymentMethod(pm.id)}>Delete</button>
+            </td>
+          </tr>
+        )),
+        'No payment methods configured.',
+        6
+      )}
+    </section>
+  );
+
+  if (loading) return <div className="fine-management"><div className="fm-loading">Loading Fine Management...</div></div>;
 
   return (
     <div className="fine-management">
       <div className="fine-management-inner">
-
         <header className="fine-management-header">
           <div>
             <h1>Fine Management</h1>
-            <p>
-              Manage library fines, reports, extensions and payments.
-            </p>
+            <p>Manage library fines, reports, extensions and payments.</p>
           </div>
-
-          <button
-            className="fm-refresh"
-            onClick={loadData}
-            disabled={submitting}
-          >
-            ↻ Refresh
-          </button>
+          <button className="fm-refresh" onClick={loadData} disabled={submitting}>↻ Refresh</button>
         </header>
 
-        <div className="fm-summary">
-          <div className="fm-summary-card">
-            <span>Total Fines</span>
-            <strong>{summary.total}</strong>
-          </div>
-          <div className="fm-summary-card">
-            <span>Paid Fines</span>
-            <strong>{summary.paid}</strong>
-          </div>
-          <div className="fm-summary-card">
-            <span>Outstanding Fines</span>
-            <strong>{summary.outstanding}</strong>
-          </div>
-          <div className="fm-summary-card">
-            <span>Pending Reports</span>
-            <strong>{summary.pendingReports}</strong>
-          </div>
-        </div>
-
         <nav className="fm-tabs">
-          {TABS.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`fm-tab ${activeTab === tab ? 'active' : ''}`}
-            >
+          {activeTabs.map((tab) => (
+            <button key={tab} onClick={() => setActiveTab(tab)} className={`fm-tab ${activeTab === tab ? 'active' : ''}`}>
               {tab}
             </button>
           ))}
@@ -1022,8 +785,8 @@ const FineManagement = () => {
           {activeTab === 'Fine Reports' && renderReports()}
           {activeTab === 'Extensions' && renderExtensions()}
           {activeTab === 'Payment History' && renderPayments()}
+          {activeTab === 'Payment Methods' && renderPaymentMethods()}
         </main>
-
       </div>
     </div>
   );

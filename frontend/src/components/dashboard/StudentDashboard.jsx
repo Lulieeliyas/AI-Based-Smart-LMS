@@ -189,7 +189,7 @@ const StudentDashboard = () => {
     },
     {
       label: 'Total Fines',
-      value: `$${stats?.total_fines?.toFixed(2) || '0.00'}`,
+      value: `$${Number(stats?.total_fines ?? 0).toFixed(2)}`,
       icon: 'bi-cash-coin',
       color: 'amber',
       desc: 'Outstanding balance'
