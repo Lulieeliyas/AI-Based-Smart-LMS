@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { useNotifications } from '../../context/NotificationContext';
 import RecentActivities from './RecentActivities';
 import borrowingService from '../../services/borrowingService';
 import recommendationService from '../../services/recommendationService';
-import notificationService from '../../services/notificationService';
+import {
+  formatRelativeTime,
+  translateNotification,
+} from '../../utils/notificationUtils';
 import './StudentDashboard.css';
 
 // Reusable 3D Tilt Component
@@ -54,11 +59,15 @@ const TiltCard = ({ children, className = '' }) => {
 
 const StudentDashboard = () => {
     const { user } = useAuth();
+    const { language, t } = useLanguage();
+    const {
+      notifications: liveNotifications,
+      openNotification,
+    } = useNotifications();
 
     const [stats, setStats] = useState(null);
     const [activities, setActivities] = useState([]);
     const [recommendations, setRecommendations] = useState([]);
-    const [notifications, setNotifications] = useState([]);
     const [recentBorrowings, setRecentBorrowings] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -76,13 +85,11 @@ const StudentDashboard = () => {
         statsRes,
         activitiesRes,
         recommendationsRes,
-        notificationsRes,
         borrowingsRes
       ] = await Promise.allSettled([
         borrowingService.getMyBorrowingStatistics(),
         recommendationService.getUserActivities(),
         recommendationService.getRecommendations(),
-        notificationService.getNotifications(),
         borrowingService.getMyBorrowings()
       ]);
 
@@ -120,13 +127,6 @@ const StudentDashboard = () => {
         let recs = recData?.results || recData || [];
         if (!Array.isArray(recs)) recs = [];
         setRecommendations(recs.slice(0, 4));
-      }
-
-      if (notificationsRes.status === 'fulfilled') {
-        const notifData = notificationsRes.value.data;
-        let notifs = notifData?.results || notifData || [];
-        if (!Array.isArray(notifs)) notifs = [];
-        setNotifications(notifs.slice(0, 5));
       }
 
       if (borrowingsRes.status === 'fulfilled') {
@@ -342,29 +342,43 @@ const StudentDashboard = () => {
         <div className="sd-card">
           <div className="sd-card-header">
             <h2 className="sd-card-title">
-              <span className="sd-icon-chip">🔔</span> Notifications
+              <span className="sd-icon-chip">🔔</span> {t('notifications.title')}
             </h2>
-            <Link to="/notifications" className="sd-link">View all →</Link>
+            <Link to="/notifications" className="sd-link">{t('notifications.viewAll')} →</Link>
           </div>
 
-          {notifications.length > 0 ? (
+          {liveNotifications.length > 0 ? (
             <ul className="sd-notif-list">
-              {notifications.map((notif) => (
-                <li key={notif.id} className="sd-notif-item">
-                  <div className="sd-notif-dot"></div>
-                  <div className="sd-notif-body">
-                    <p className="sd-notif-message">{notif.message}</p>
-                    <span className="sd-notif-time">
-                      {notif.time_ago || new Date(notif.created_at).toLocaleDateString()}
-                    </span>
-                  </div>
-                </li>
-              ))}
+              {liveNotifications.slice(0, 5).map((notif) => {
+                const { title, message } = translateNotification(notif, language);
+                return (
+                  <li
+                    key={notif.id}
+                    className="sd-notif-item"
+                    style={{ cursor: 'pointer', opacity: notif.is_read ? 0.75 : 1 }}
+                    onClick={() => openNotification(notif)}
+                  >
+                    <div
+                      className="sd-notif-dot"
+                      style={{
+                        backgroundColor: notif.is_read ? '#94a3b8' : undefined,
+                      }}
+                    ></div>
+                    <div className="sd-notif-body">
+                      <div className="fw-semibold small">{title}</div>
+                      <p className="sd-notif-message">{message}</p>
+                      <span className="sd-notif-time">
+                        {formatRelativeTime(notif.created_at, language)}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <div className="sd-empty">
               <div className="sd-empty-icon">🔕</div>
-              <p>No new notifications</p>
+              <p>{t('notifications.emptyTitle')}</p>
             </div>
           )}
         </div>

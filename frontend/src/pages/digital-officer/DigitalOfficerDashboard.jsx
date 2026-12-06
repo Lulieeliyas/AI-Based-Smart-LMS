@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import digitalService, { toAbsoluteUrl } from "../../services/digitalService";
 import ResourceViewer from "../../components/digital/ResourceViewer";
 import {
@@ -80,6 +81,8 @@ const errorText = (error) => {
 };
 
 export default function DigitalOfficerDashboard() {
+  const [searchParams] = useSearchParams();
+  const targetResourceId = searchParams.get("resource_id");
   const [resources, setResources] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stats, setStats] = useState({});
@@ -134,6 +137,14 @@ export default function DigitalOfficerDashboard() {
     const timer = setTimeout(load, 250);
     return () => clearTimeout(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!targetResourceId || resources.length === 0) return;
+    const matched = resources.find((item) => String(item.id) === String(targetResourceId));
+    if (matched) {
+      setViewingResource(matched);
+    }
+  }, [targetResourceId, resources]);
 
   // Previews for uploaded files
   useEffect(() => {

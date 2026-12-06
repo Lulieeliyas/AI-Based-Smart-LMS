@@ -364,7 +364,22 @@ class FineReceiptUploadView(APIView):
                     f"{request.user.username} uploaded a payment receipt of ETB {amount} "
                     f"for Fine #{fine.pk} (Ref: {tx_ref}). Please review."
                 ),
-                data={"fine_id": fine.pk, "payment_id": payment.pk, "tx_ref": tx_ref},
+                link=f"/fines?tab=payments&fine_id={fine.pk}",
+                priority="high",
+                data={
+                    "fine_id": fine.pk,
+                    "payment_id": payment.pk,
+                    "tx_ref": tx_ref,
+                    "i18n": {
+                        "key": "payment_receipt_uploaded",
+                        "params": {
+                            "username": request.user.username,
+                            "amount": str(amount),
+                            "fine_id": fine.pk,
+                            "tx_ref": tx_ref,
+                        },
+                    },
+                },
             )
 
         return Response(
@@ -444,7 +459,19 @@ class FineReceiptReviewView(APIView):
                         f"Your receipt for ETB {payment.amount} (Fine #{fine.pk}) was approved. "
                         "You can now finalize your book return."
                     ),
-                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                    link=f"/fines?tab=payments&fine_id={fine.pk}",
+                    priority="medium",
+                    data={
+                        "fine_id": fine.pk,
+                        "payment_id": payment.pk,
+                        "i18n": {
+                            "key": "payment_receipt_approved",
+                            "params": {
+                                "amount": str(payment.amount),
+                                "fine_id": fine.pk,
+                            },
+                        },
+                    },
                 )
             else:
                 payment.status = FinePayment.Status.FAILED
@@ -464,7 +491,19 @@ class FineReceiptReviewView(APIView):
                         f"Your receipt for Fine #{fine.pk} was rejected. "
                         f"Reason: {note or 'Please upload a clearer receipt.'}"
                     ),
-                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                    link=f"/fines?tab=payments&fine_id={fine.pk}",
+                    priority="high",
+                    data={
+                        "fine_id": fine.pk,
+                        "payment_id": payment.pk,
+                        "i18n": {
+                            "key": "payment_receipt_rejected",
+                            "params": {
+                                "fine_id": fine.pk,
+                                "note": note or "",
+                            },
+                        },
+                    },
                 )
 
         return Response(
@@ -580,7 +619,22 @@ class FineReceiptUploadView(APIView):
                     f"{request.user.username} uploaded a payment receipt of ETB {amount} "
                     f"for Fine #{fine.pk} (Ref: {tx_ref}). Please review."
                 ),
-                data={"fine_id": fine.pk, "payment_id": payment.pk, "tx_ref": tx_ref},
+                link=f"/fines?tab=payments&fine_id={fine.pk}",
+                priority="high",
+                data={
+                    "fine_id": fine.pk,
+                    "payment_id": payment.pk,
+                    "tx_ref": tx_ref,
+                    "i18n": {
+                        "key": "payment_receipt_uploaded",
+                        "params": {
+                            "username": request.user.username,
+                            "amount": str(amount),
+                            "fine_id": fine.pk,
+                            "tx_ref": tx_ref,
+                        },
+                    },
+                },
             )
 
         return Response(
@@ -660,7 +714,19 @@ class FineReceiptReviewView(APIView):
                         f"Your receipt for ETB {payment.amount} (Fine #{fine.pk}) was approved. "
                         "You can now finalize your book return."
                     ),
-                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                    link=f"/fines?tab=payments&fine_id={fine.pk}",
+                    priority="medium",
+                    data={
+                        "fine_id": fine.pk,
+                        "payment_id": payment.pk,
+                        "i18n": {
+                            "key": "payment_receipt_approved",
+                            "params": {
+                                "amount": str(payment.amount),
+                                "fine_id": fine.pk,
+                            },
+                        },
+                    },
                 )
             else:
                 payment.status = FinePayment.Status.FAILED
@@ -680,7 +746,19 @@ class FineReceiptReviewView(APIView):
                         f"Your receipt for Fine #{fine.pk} was rejected. "
                         f"Reason: {note or 'Please upload a clearer receipt.'}"
                     ),
-                    data={"fine_id": fine.pk, "payment_id": payment.pk},
+                    link=f"/fines?tab=payments&fine_id={fine.pk}",
+                    priority="high",
+                    data={
+                        "fine_id": fine.pk,
+                        "payment_id": payment.pk,
+                        "i18n": {
+                            "key": "payment_receipt_rejected",
+                            "params": {
+                                "fine_id": fine.pk,
+                                "note": note or "",
+                            },
+                        },
+                    },
                 )
 
         return Response(

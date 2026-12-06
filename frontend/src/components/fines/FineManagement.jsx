@@ -39,12 +39,22 @@ const FineManagement = () => {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const highlightedFineId = searchParams.get('fine_id') || '';
-  
+  const requestedTab = (searchParams.get('tab') || '').toLowerCase();
+
   const isAdmin = user?.role === 'admin';
   const isLibrarian = user?.role === 'librarian' || isAdmin; 
   const activeTabs = isAdmin ? ADMIN_TABS : TABS;
 
-  const [activeTab, setActiveTab] = useState('Fines');
+  const initialTabMap = {
+    fines: 'Fines',
+    reports: 'Fine Reports',
+    extensions: 'Extensions',
+    payments: 'Payment History',
+    methods: 'Payment Methods',
+  };
+  const [activeTab, setActiveTab] = useState(
+    () => initialTabMap[requestedTab] || 'Fines'
+  );
   const [receiptForm, setReceiptForm] = useState({
     fine_id: highlightedFineId,
     amount: '',
@@ -123,6 +133,9 @@ const FineManagement = () => {
 
   // Auto-switch tab and pre-fill forms based on URL
   useEffect(() => {
+    if (requestedTab && initialTabMap[requestedTab]) {
+      setActiveTab(initialTabMap[requestedTab]);
+    }
     if (!highlightedFineId) return;
 
     // If it's a librarian/admin, check if there is a pending report or receipt

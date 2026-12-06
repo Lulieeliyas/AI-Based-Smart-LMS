@@ -160,6 +160,37 @@
   transform: rotate(-12deg);
 }
 
+/* ================= LANGUAGE SWITCHER ================= */
+.lang-switcher-wrapper {
+  position: relative;
+}
+
+.lang-switcher-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.10);
+  color: #fff;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 0.84rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.lang-switcher-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.lang-switcher-menu {
+  min-width: 175px !important;
+}
+
 /* ================= PROFILE ================= */
 .profile-wrapper { position: relative; }
 
@@ -318,16 +349,19 @@
   /* FIXED: full-width slide-down panel */
   .navbar-menu {
     position: fixed;
-    top: var(--app-navbar-height);
-    left: 60;
+    top: calc(var(--app-navbar-height) + env(safe-area-inset-top, 0px));
+    left: 0;
     right: 0;
+    width: 100%;
     max-height: calc(100vh - var(--app-navbar-height));
+    max-height: calc(100dvh - var(--app-navbar-height) - env(safe-area-inset-top, 0px));
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     background: linear-gradient(180deg, #1e3a8a 0%, #0f172a 100%);
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    padding: 14px 16px 20px;
+    padding: 14px max(16px, env(safe-area-inset-right, 16px)) max(20px, env(safe-area-inset-bottom, 20px)) max(16px, env(safe-area-inset-left, 16px));
     transform: translateY(-10px);
     opacity: 0;
     visibility: hidden;
@@ -408,9 +442,27 @@
 
 /* ================= SMALL PHONE ================= */
 @media (max-width: 575.98px) {
-  .brand-text strong { font-size: 0.92rem; }
+  .navbar-inner { gap: 8px; }
+  .navbar-mobile-actions { gap: 6px; }
+  .brand-text strong { font-size: 0.9rem; }
   .brand-text small  { display: none; } /* hide tagline on tiny screens */
-  .navbar-logo { width: 34px; height: 34px; font-size: 1rem; }
+  .navbar-logo { width: 32px; height: 32px; font-size: 0.98rem; }
   .theme-toggle-btn { width: 34px; height: 34px; font-size: 0.9rem; }
   .mobile-toggle { width: 34px; height: 34px; font-size: 1.1rem; }
+
+  .notification-bell-dropdown {
+    position: fixed !important;
+    top: calc(var(--app-navbar-height) + env(safe-area-inset-top, 0px) + 6px) !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: calc(100dvh - var(--app-navbar-height) - 24px) !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .brand-text strong { font-size: 0.82rem; }
+  .navbar-logo { width: 30px; height: 30px; font-size: 0.9rem; }
+  .navbar-mobile-actions { gap: 4px; }
 }

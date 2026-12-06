@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import borrowingService from '../../services/borrowingService';
 import ReturnBookModal from './ReturnBookModal';
 import BookReaderModal from '../books/BookReaderModal';
 
 const BorrowHistory = () => {
+  const [searchParams] = useSearchParams();
+  const highlightedBorrowId = searchParams.get('borrow_id') || '';
   const [borrowings, setBorrowings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
@@ -253,7 +255,13 @@ const BorrowHistory = () => {
         <div className="row">
           {filteredBorrowings.map((borrowing) => (
             <div key={borrowing.id} className="col-md-6 mb-4">
-              <div className="card shadow-sm h-100">
+              <div
+                className={`card shadow-sm h-100 ${
+                  highlightedBorrowId && String(borrowing.id) === String(highlightedBorrowId)
+                    ? 'border-primary border-2'
+                    : ''
+                }`}
+              >
                 <div className="card-body">
                   {/* Header */}
                   <div className="d-flex justify-content-between align-items-start mb-3">

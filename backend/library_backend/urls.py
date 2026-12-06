@@ -74,6 +74,7 @@ urlpatterns = [
     path('api/reports/', include('apps.reports.urls')),
     path('api/notifications/', include('apps.notifications.urls')),
     path('api/admin/', include('apps.admin_panel.urls')),
+    path('api/rbac/', include('apps.rbac.urls')),
     # Swagger/API Documentation
     path('swagger/', schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
     path('redoc/', schema_view.with_ui('redoc', cache_timeout=0), name='schema-redoc'),

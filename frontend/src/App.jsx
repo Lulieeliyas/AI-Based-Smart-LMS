@@ -53,6 +53,9 @@ import BackupManagement from './components/admin/BackupManagement';
 import RestoreLogs from './components/admin/RestoreLogs';
 import SystemSettings from './components/admin/SystemSettings';
 import AuditLogs from './components/admin/AuditLogs';
+import RbacStudioPage from './pages/admin/rbac/RbacStudioPage';
+import DynamicDashboardPage from './pages/rbac/DynamicDashboardPage';
+import DynamicCustomPage from './pages/rbac/DynamicCustomPage';
 
 // Styles
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -129,6 +132,12 @@ function App() {
                             <Route path="/admin/restores" element={<ProtectedRoute allowedRoles={['admin']}><RestoreLogs /></ProtectedRoute>} />
                             <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><SystemSettings /></ProtectedRoute>} />
                             <Route path="/admin/audit" element={<ProtectedRoute allowedRoles={['admin']}><AuditLogs /></ProtectedRoute>} />
+                            <Route path="/admin/rbac" element={<ProtectedRoute allowedRoles={['admin']} requiredPermission="admin_panel.manage"><RbacStudioPage /></ProtectedRoute>} />
+
+                            {/* Dynamic No-Code Workspaces & Pages */}
+                            <Route path="/workspace" element={<ProtectedRoute><DynamicDashboardPage /></ProtectedRoute>} />
+                            <Route path="/workspace/:slug" element={<ProtectedRoute><DynamicDashboardPage /></ProtectedRoute>} />
+                            <Route path="/p/:slug" element={<ProtectedRoute><DynamicCustomPage /></ProtectedRoute>} />
                             
                             {/* Fallback */}
                             <Route path="*" element={<Navigate to="/" replace />} />

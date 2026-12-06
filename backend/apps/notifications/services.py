@@ -1,19 +1,63 @@
-from .models import Notification
-from apps.borrowing.models import BorrowRecord
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
+
+from apps.borrowing.models import BorrowRecord
+
+from .models import Notification
+from .realtime import publish_notifications_created
+
+
+def _bulk_create_and_broadcast(notifications):
+    """Bulk create Notification rows and broadcast them after commit."""
+    if not notifications:
+        return 0
+
+    created = Notification.objects.bulk_create(notifications)
+    # In SQLite/Postgres, bulk_create populates primary keys.
+    # In MySQL, pk may be None, so we fall back to querying recent IDs if needed.
+    created_ids = [item.pk for item in created if item.pk is not None]
+    user_ids = list({item.user_id for item in notifications})
+
+    def _emit():
+        if len(created_ids) == len(notifications):
+            items = list(Notification.objects.filter(pk__in=created_ids))
+        else:
+            items = list(
+                Notification.objects.filter(user_id__in=user_ids)
+                .order_by('-id')[: len(notifications)]
+            )
+        publish_notifications_created(items)
+
+    transaction.on_commit(_emit)
+    return len(created)
 
 
 class NotificationService:
 
     @staticmethod
-    def create_notification(user, type, title, message, data=None):
+    def create_notification(
+        user,
+        type,
+        title,
+        message,
+        data=None,
+        link='',
+        priority='medium',
+    ):
         """Create a notification for a user."""
+        payload = dict(data or {})
+        if link and 'link' not in payload:
+            payload['link'] = link
+
         return Notification.objects.create(
             user=user,
             type=type,
             title=title,
             message=message,
-            data=data or {}
+            link=link,
+            priority=priority,
+            data=payload,
         )
 
     @staticmethod
@@ -24,25 +68,39 @@ class NotificationService:
         due_date = date.today() + timedelta(days=3)
         upcoming_due_borrowings = BorrowRecord.objects.filter(
             due_date=due_date,
-            status='borrowed'
+            status='issued',
         ).select_related('user', 'book')
 
-        notifications_created = 0
+        notifications = []
         for borrow in upcoming_due_borrowings:
             message = (
                 f"Your borrowed book '{borrow.book.title}' "
                 f"is due on {borrow.due_date}. Please return it on time."
             )
-            NotificationService.create_notification(
-                user=borrow.user,
-                type='borrow_due',
-                title='Book Due Soon',
-                message=message,
-                data={'borrow_id': borrow.id, 'book_id': borrow.book.id}
+            notifications.append(
+                Notification(
+                    user=borrow.user,
+                    type='borrow_due',
+                    title='Book Due Soon',
+                    message=message,
+                    link=f'/borrowings?borrow_id={borrow.id}',
+                    priority='high',
+                    data={
+                        'borrow_id': borrow.id,
+                        'book_id': borrow.book.id,
+                        'due_date': str(borrow.due_date),
+                        'i18n': {
+                            'key': 'borrow_due',
+                            'params': {
+                                'title': borrow.book.title,
+                                'due_date': str(borrow.due_date),
+                            },
+                        },
+                    },
+                )
             )
-            notifications_created += 1
 
-        return notifications_created
+        return _bulk_create_and_broadcast(notifications)
 
     @staticmethod
     def send_overdue_alert():
@@ -51,26 +109,37 @@ class NotificationService:
             status='overdue'
         ).select_related('user', 'book')
 
-        notifications_created = 0
+        notifications = []
         for borrow in overdue_borrowings:
             days_overdue = (timezone.now().date() - borrow.due_date).days
             message = (
                 f"Your borrowed book '{borrow.book.title}' "
                 f"is {days_overdue} days overdue. Please return it immediately."
             )
-            NotificationService.create_notification(
-                user=borrow.user,
-                type='overdue',
-                title='Book Overdue',
-                message=message,
-                data={
-                    'borrow_id': borrow.id,
-                    'book_id': borrow.book.id,
-                    'days_overdue': days_overdue}
+            notifications.append(
+                Notification(
+                    user=borrow.user,
+                    type='overdue',
+                    title='Book Overdue',
+                    message=message,
+                    link=f'/borrowings?borrow_id={borrow.id}',
+                    priority='urgent',
+                    data={
+                        'borrow_id': borrow.id,
+                        'book_id': borrow.book.id,
+                        'days_overdue': days_overdue,
+                        'i18n': {
+                            'key': 'overdue',
+                            'params': {
+                                'title': borrow.book.title,
+                                'days': days_overdue,
+                            },
+                        },
+                    },
+                )
             )
-            notifications_created += 1
 
-        return notifications_created
+        return _bulk_create_and_broadcast(notifications)
 
     @staticmethod
     def send_return_confirmation(user, book_title, borrow_id):
@@ -80,52 +149,179 @@ class NotificationService:
             type='return_confirmation',
             title='Book Returned',
             message=f"You have successfully returned '{book_title}'.",
-            data={'borrow_id': borrow_id}
+            link=f'/borrowings?borrow_id={borrow_id}',
+            priority='medium',
+            data={
+                'borrow_id': borrow_id,
+                'i18n': {
+                    'key': 'return_confirmation',
+                    'params': {'title': book_title},
+                },
+            },
         )
 
     @staticmethod
     def notify_librarians_book_event(book, event='added'):
         """Notify library staff when a book is added, updated, or deleted."""
-        from django.contrib.auth import get_user_model
         User = get_user_model()
-        librarians = User.objects.filter(role__in=['librarian', 'admin'])
+        librarians = User.objects.filter(role__in=['librarian', 'admin'], is_active=True)
+        book_title = getattr(book, 'title', 'Book')
+        book_author = getattr(book, 'author', '')
+        book_id = getattr(book, 'id', None)
+        author_text = f" by {book_author}" if book_author else ""
+
+        type_map = {
+            'added': 'book_added',
+            'updated': 'book_updated',
+            'deleted': 'book_deleted',
+        }
+        notif_type = type_map.get(event, 'system')
+        link = '/books/manage' if event == 'deleted' or not book_id else f'/books/{book_id}'
+
+        notifications = [
+            Notification(
+                user=librarian,
+                type=notif_type,
+                title=f"Book {event.capitalize()}: {book_title}",
+                message=f"'{book_title}'{author_text} was {event} in the library catalog.",
+                link=link,
+                priority='low' if event == 'updated' else 'medium',
+                data={
+                    'book_id': book_id,
+                    'event': event,
+                    'i18n': {
+                        'key': f'book_{event}',
+                        'params': {
+                            'title': book_title,
+                            'author': book_author,
+                        },
+                    },
+                },
+            )
+            for librarian in librarians
+        ]
+        return _bulk_create_and_broadcast(notifications)
+
+    @staticmethod
+    def notify_members_book_available(book, event='available'):
+        """Notify active students and academic staff when a book becomes available."""
+        book_id = getattr(book, 'id', None)
+        if not book_id or getattr(book, 'available_copies', 0) <= 0:
+            return 0
+
+        User = get_user_model()
+        roles = ['student', 'academic_staff']
+        if getattr(book, 'access_type', None) == 'public':
+            roles.append('guest')
+
+        recipients = User.objects.filter(role__in=roles, is_active=True)
         book_title = getattr(book, 'title', 'Book')
         book_author = getattr(book, 'author', '')
         author_text = f" by {book_author}" if book_author else ""
-        notifications = []
-        for librarian in librarians:
-            notifications.append(
-                Notification(
-                    user=librarian,
-                    type='system',
-                    title=f"Book {event.capitalize()}: {book_title}",
-                    message=f"'{book_title}'{author_text} was {event} in the library catalog.",
-                    data={'book_id': getattr(book, 'id', None), 'event': event}
-                )
+        i18n_key = 'book_newly_added_available' if event == 'added' else 'book_now_available'
+
+        notifications = [
+            Notification(
+                user=recipient,
+                type='book_available',
+                title=f"Book Available: {book_title}",
+                message=f"'{book_title}'{author_text} is now available in the library.",
+                link=f'/books/{book_id}',
+                priority='medium',
+                data={
+                    'book_id': book_id,
+                    'event': event,
+                    'i18n': {
+                        'key': i18n_key,
+                        'params': {
+                            'title': book_title,
+                            'author': book_author,
+                        },
+                    },
+                },
             )
-        if notifications:
-            Notification.objects.bulk_create(notifications)
-        return len(notifications)
+            for recipient in recipients
+        ]
+        return _bulk_create_and_broadcast(notifications)
 
     @staticmethod
-    def notify_roles(roles, type, title, message, data=None):
+    def notify_librarians_borrow_event(record, event='requested'):
+        """Notify active librarians when a borrower requests a borrow or return."""
+        User = get_user_model()
+        librarians = User.objects.filter(role='librarian', is_active=True)
+        book_title = getattr(getattr(record, 'book', None), 'title', 'Book')
+        username = getattr(getattr(record, 'user', None), 'username', 'Member')
+        is_return = event == 'return_requested'
+
+        title = 'New Return Request' if is_return else 'New Borrowing Request'
+        message = (
+            f"{username} requested to return '{book_title}'."
+            if is_return
+            else f"{username} requested to borrow '{book_title}'."
+        )
+        i18n_key = 'librarian_return_requested' if is_return else 'librarian_borrow_requested'
+
+        notifications = [
+            Notification(
+                user=librarian,
+                type='borrow_activity',
+                title=title,
+                message=message,
+                link=f'/librarian/dashboard?borrow_id={record.id}',
+                priority='high',
+                data={
+                    'borrow_id': record.id,
+                    'book_id': record.book_id,
+                    'username': username,
+                    'audience': 'librarian',
+                    'event': event,
+                    'i18n': {
+                        'key': i18n_key,
+                        'params': {
+                            'username': username,
+                            'title': book_title,
+                        },
+                    },
+                },
+            )
+            for librarian in librarians
+        ]
+        return _bulk_create_and_broadcast(notifications)
+
+    @staticmethod
+    def notify_roles(
+        roles,
+        type,
+        title,
+        message,
+        data=None,
+        link='',
+        priority='medium',
+        exclude_user_ids=None,
+    ):
         """Notify all active users matching the given role(s)."""
-        from django.contrib.auth import get_user_model
         User = get_user_model()
         recipients = User.objects.filter(role__in=list(roles), is_active=True)
+        if exclude_user_ids:
+            recipients = recipients.exclude(id__in=list(exclude_user_ids))
+
+        payload = dict(data or {})
+        if link and 'link' not in payload:
+            payload['link'] = link
+
         notifications = [
             Notification(
                 user=recipient,
                 type=type,
                 title=title,
                 message=message,
-                data=data or {},
+                link=link,
+                priority=priority,
+                data=payload,
             )
             for recipient in recipients
         ]
-        if notifications:
-            Notification.objects.bulk_create(notifications)
-        return len(notifications)
+        return _bulk_create_and_broadcast(notifications)
 
     @staticmethod
     def notify_user_fine_payment_successful(payment):
@@ -133,17 +329,27 @@ class NotificationService:
         fine = payment.fine
         return NotificationService.create_notification(
             user=payment.user,
-            type="payment_confirmation",
-            title="Fine Payment Confirmed",
+            type='fine_payment_successful',
+            title='Fine Payment Confirmed',
             message=(
                 f"Your payment of ETB {payment.amount} for Fine #{fine.pk} "
                 f"(Ref: {payment.tx_ref}) was verified."
             ),
+            link=f'/fines?tab=payments&fine_id={fine.pk}',
+            priority='medium',
             data={
-                "fine_id": fine.pk,
-                "payment_id": payment.pk,
-                "tx_ref": payment.tx_ref,
-                "amount": str(payment.amount),
+                'fine_id': fine.pk,
+                'payment_id': payment.pk,
+                'tx_ref': payment.tx_ref,
+                'amount': str(payment.amount),
+                'i18n': {
+                    'key': 'fine_payment_confirmed',
+                    'params': {
+                        'amount': str(payment.amount),
+                        'fine_id': fine.pk,
+                        'tx_ref': payment.tx_ref,
+                    },
+                },
             },
         )
 
@@ -152,41 +358,136 @@ class NotificationService:
         """Notify active librarians when a fine payment is received."""
         fine = payment.fine
         return NotificationService.notify_roles(
-            roles=["librarian", "admin"],
-            type="payment_received",
-            title="Fine Payment Received",
+            roles=['librarian', 'admin'],
+            type='fine_payment_received',
+            title='Fine Payment Received',
             message=(
                 f"{payment.user.username} paid ETB {payment.amount} "
                 f"for Fine #{fine.pk} (Ref: {payment.tx_ref})."
             ),
+            link=f'/fines?tab=payments&fine_id={fine.pk}',
+            priority='high',
             data={
-                "fine_id": fine.pk,
-                "payment_id": payment.pk,
-                "user_id": str(payment.user_id),
-                "tx_ref": payment.tx_ref,
-                "amount": str(payment.amount),
+                'fine_id': fine.pk,
+                'payment_id': payment.pk,
+                'user_id': str(payment.user_id),
+                'tx_ref': payment.tx_ref,
+                'amount': str(payment.amount),
+                'i18n': {
+                    'key': 'fine_payment_received',
+                    'params': {
+                        'username': payment.user.username,
+                        'amount': str(payment.amount),
+                        'fine_id': fine.pk,
+                        'tx_ref': payment.tx_ref,
+                    },
+                },
             },
         )
 
     @staticmethod
-    def notify_digital_officers_resource_event(resource, event="added"):
+    def notify_digital_officers_resource_event(resource, event='added'):
         """Notify digital officers and librarians about digital resource changes."""
-        title_text = getattr(resource, "title", "Digital Resource")
+        title_text = getattr(resource, 'title', 'Digital Resource')
+        resource_id = getattr(resource, 'id', None)
+        type_map = {
+            'added': 'digital_resource_added',
+            'updated': 'digital_resource_updated',
+            'deleted': 'digital_resource_deleted',
+            'status': 'digital_resource_status',
+        }
+        notif_type = type_map.get(event, 'system')
+        link = (
+            '/digital-officer/dashboard'
+            if event == 'deleted' or not resource_id
+            else f'/digital-officer/dashboard?resource_id={resource_id}'
+        )
         return NotificationService.notify_roles(
-            roles=["digital_officer", "librarian", "admin"],
-            type="system",
+            roles=['digital_officer', 'librarian', 'admin'],
+            type=notif_type,
             title=f"Digital Resource {str(event).capitalize()}: {title_text}",
             message=f"Digital resource '{title_text}' was {event}.",
-            data={"resource_id": getattr(resource, "id", None), "event": event},
+            link=link,
+            priority='low' if event == 'updated' else 'medium',
+            data={
+                'resource_id': resource_id,
+                'event': event,
+                'target': 'digital_officer',
+                'i18n': {
+                    'key': f'digital_resource_{event}',
+                    'params': {
+                        'title': title_text,
+                        'status': getattr(resource, 'quality_status', ''),
+                    },
+                },
+            },
         )
+
+    @staticmethod
+    def notify_members_digital_resource_available(resource):
+        """Notify eligible users when a digital resource becomes verified & accessible."""
+        resource_id = getattr(resource, 'id', None)
+        if not resource_id or getattr(resource, 'quality_status', '') != 'verified':
+            return 0
+
+        access_level = getattr(resource, 'access_level', 'public')
+        if access_level == 'restricted':
+            return 0
+        elif access_level == 'staff':
+            roles = ['academic_staff']
+        elif access_level == 'students':
+            roles = ['student', 'academic_staff']
+        elif access_level == 'registered':
+            roles = ['student', 'academic_staff', 'guest']
+        else:
+            roles = ['student', 'academic_staff', 'guest']
+
+        User = get_user_model()
+        recipients = User.objects.filter(role__in=roles, is_active=True)
+        title_text = getattr(resource, 'title', 'Digital Resource')
+
+        notifications = [
+            Notification(
+                user=recipient,
+                type='new_resource',
+                title=f"New Digital Resource: {title_text}",
+                message=f"Digital resource '{title_text}' is now available to access.",
+                link=f'/digital?resource_id={resource_id}',
+                priority='medium',
+                data={
+                    'resource_id': resource_id,
+                    'i18n': {
+                        'key': 'new_digital_resource',
+                        'params': {'title': title_text},
+                    },
+                },
+            )
+            for recipient in recipients
+        ]
+        return _bulk_create_and_broadcast(notifications)
 
     @staticmethod
     def notify_admins_new_registration(user):
         """Notify admins and librarians when a new user registers."""
         return NotificationService.notify_roles(
-            roles=["admin", "librarian"],
-            type="system",
-            title="New User Registration",
+            roles=['admin', 'librarian'],
+            type='new_registration',
+            title='New User Registration',
             message=f"New {user.role} registration: {user.username} ({user.email}).",
-            data={"user_id": str(user.pk), "role": user.role},
+            link=f'/users?user_id={user.pk}',
+            priority='medium',
+            data={
+                'user_id': str(user.pk),
+                'role': user.role,
+                'username': user.username,
+                'kind': 'new_registration',
+                'i18n': {
+                    'key': 'new_registration',
+                    'params': {
+                        'role': user.role,
+                        'username': user.username,
+                        'email': user.email,
+                    },
+                },
+            },
         )

@@ -88,6 +88,18 @@ apiClient.interceptors.response.use(
 
     const status = error.response?.status;
     const requestUrl = originalRequest.url || '';
+    const method = (originalRequest.method || 'get').toLowerCase();
+
+    // Retry idempotent GET requests on transient network errors (e.g. ERR_NETWORK_CHANGED)
+    if (!error.response && method === 'get') {
+      const retryCount = originalRequest._networkRetryCount || 0;
+      if (retryCount < 2) {
+        originalRequest._networkRetryCount = retryCount + 1;
+        const delayMs = 300 * Math.pow(2, retryCount);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        return apiClient(originalRequest);
+      }
+    }
 
     // Do not refresh tokens for login, registration, or refresh requests.
     const isAuthEndpoint =
@@ -189,7 +201,8 @@ apiClient.interceptors.response.use(
       toast.error('Request timed out. Please try again.');
     } else if (error.message === 'Network Error') {
       toast.error(
-        'Network error. Check the backend, API URL, and CORS settings.'
+        'Network error. Check the backend, API URL, and CORS settings.',
+        { toastId: 'network-error' }
       );
     }
 

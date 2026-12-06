@@ -5,13 +5,13 @@
 
 .admin-sidebar {
     position: fixed;
-    top: 70px;
+    top: calc(var(--app-navbar-height, 64px) + env(safe-area-inset-top, 0px));
     left: 0;
     z-index: 1050;
 
     width: 58px;
-    height: calc(100vh - 70px);
-    height: calc(100dvh - 70px);
+    height: calc(100vh - var(--app-navbar-height, 64px));
+    height: calc(100dvh - var(--app-navbar-height, 64px) - env(safe-area-inset-top, 0px));
 
     min-height: 0;
     flex-shrink: 0;
@@ -275,15 +275,17 @@
 ========================================= */
 
 .sidebar-overlay {
+    display: none;
     position: fixed;
-    top: 70px;
+    top: calc(var(--app-navbar-height, 64px) + env(safe-area-inset-top, 0px));
     right: 0;
     bottom: 0;
     left: 0;
 
-    z-index: 1040;
+    z-index: 1045;
 
-    background: rgba(0, 0, 0, 0.35);
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
 }
 
 /* =========================================
@@ -291,10 +293,8 @@
 ========================================= */
 
 @media (max-width: 991.98px) {
-    .admin-sidebar {
-        top: 60px;
-        height: calc(100vh - 60px);
-        height: calc(100dvh - 60px);
+    .sidebar-overlay {
+        display: block;
     }
 
     .admin-sidebar.collapsed {
@@ -302,15 +302,38 @@
     }
 
     .admin-sidebar.expanded {
-        width: 270px;
+        width: min(270px, 85vw);
     }
 
     .sidebar-header {
         flex-basis: 55px;
         min-height: 55px;
     }
+}
 
-    .sidebar-overlay {
-        top: 60px;
+@media (max-width: 767.98px) {
+    .admin-sidebar.collapsed {
+        top: calc(var(--app-navbar-height, 56px) + env(safe-area-inset-top, 0px) + 8px);
+        left: 8px;
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        background: rgba(23, 36, 58, 0.92) !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22) !important;
+    }
+
+    .admin-sidebar.collapsed .sidebar-header {
+        flex: 1 1 auto;
+        min-height: 40px;
+        padding: 0;
+        justify-content: center;
+    }
+
+    .admin-sidebar.collapsed .sidebar-toggle,
+    .admin-sidebar.collapsed .sidebar-toggle:hover {
+        width: 40px;
+        height: 40px;
+        color: #ffffff;
+        font-size: 20px;
     }
 }

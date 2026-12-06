@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
+import LanguageSwitcher from './LanguageSwitcher';
 import NotificationBell from './NotificationBell';
 import './Navbar.css';
 
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
+  const { t } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -79,6 +82,7 @@ const Navbar = () => {
           {Brand}
 
           <div className="navbar-mobile-actions">
+            <LanguageSwitcher />
             <ThemeToggle />
             <button
               className="mobile-toggle"
@@ -93,18 +97,19 @@ const Navbar = () => {
           <div className={`navbar-menu ${mobileOpen ? 'open' : ''}`}>
             {/* Desktop-only controls */}
             <div className="navbar-actions d-none d-lg-flex align-items-center gap-2 ms-auto">
+              <LanguageSwitcher />
               <ThemeToggle />
-              <Link to="/login" className="nav-btn nav-btn--ghost">Login</Link>
-              <Link to="/register" className="nav-btn nav-btn--solid">Register</Link>
+              <Link to="/login" className="nav-btn nav-btn--ghost">{t('nav.login')}</Link>
+              <Link to="/register" className="nav-btn nav-btn--solid">{t('nav.register')}</Link>
             </div>
 
             {/* Mobile-only links */}
             <div className="navbar-mobile-user d-lg-none">
               <Link to="/login" className="nav-mobile-link">
-                <i className="bi bi-box-arrow-in-right me-2" /> Login
+                <i className="bi bi-box-arrow-in-right me-2" /> {t('nav.login')}
               </Link>
               <Link to="/register" className="nav-mobile-link">
-                <i className="bi bi-person-plus me-2" /> Register
+                <i className="bi bi-person-plus me-2" /> {t('nav.register')}
               </Link>
             </div>
           </div>
@@ -120,6 +125,8 @@ const Navbar = () => {
         {Brand}
 
         <div className="navbar-mobile-actions">
+          <LanguageSwitcher />
+          <NotificationBell />
           <ThemeToggle />
           <button
             className="mobile-toggle"
@@ -133,16 +140,16 @@ const Navbar = () => {
 
         <div className={`navbar-menu ${mobileOpen ? 'open' : ''}`}>
           <ul className="navbar-links">
-            <li><NavLink to="/books">Books</NavLink></li>
-            <li><NavLink to="/borrowings">My Borrowings</NavLink></li>
-            <li><NavLink to="/digital">Digital</NavLink></li>
+            <li><NavLink to="/books">{t('nav.books')}</NavLink></li>
+            <li><NavLink to="/borrowings">{t('nav.myBorrowings')}</NavLink></li>
+            <li><NavLink to="/digital">{t('nav.digital')}</NavLink></li>
             {isStaff && (
-              <li><NavLink to="/digital-officer/dashboard">Digital Management</NavLink></li>
+              <li><NavLink to="/digital-officer/dashboard">{t('nav.digitalManagement')}</NavLink></li>
             )}
             {user?.role === 'admin' && (
               <li>
                 <NavLink to="/users">
-                  <i className="bi bi-people me-1" /> Users
+                  <i className="bi bi-people me-1" /> {t('nav.users')}
                 </NavLink>
               </li>
             )}
@@ -154,16 +161,17 @@ const Navbar = () => {
               <i className="bi bi-person-circle me-2" />
               <span>{user?.first_name || user?.username}</span>
             </div>
-            <Link to="/profile"><i className="bi bi-person me-2" /> Profile</Link>
-            <Link to="/notifications"><i className="bi bi-bell me-2" /> Notifications</Link>
-            <Link to="/change-password"><i className="bi bi-key me-2" /> Change Password</Link>
+            <Link to="/profile"><i className="bi bi-person me-2" /> {t('nav.profile')}</Link>
+            <Link to="/notifications"><i className="bi bi-bell me-2" /> {t('nav.notifications')}</Link>
+            <Link to="/change-password"><i className="bi bi-key me-2" /> {t('nav.changePassword')}</Link>
             <button className="logout-btn" onClick={handleLogout}>
-              <i className="bi bi-box-arrow-right me-2" /> Logout
+              <i className="bi bi-box-arrow-right me-2" /> {t('nav.logout')}
             </button>
           </div>
 
           {/* Desktop right cluster */}
           <ul className="navbar-right">
+            <li><LanguageSwitcher /></li>
             <li><NotificationBell /></li>
             <li className="profile-wrapper" ref={dropdownRef}>
               <button
@@ -184,30 +192,30 @@ const Navbar = () => {
                 <ul className="profile-dropdown">
                   <li>
                     <Link className="dropdown-item" to="/profile">
-                      <i className="bi bi-person me-2" /> Profile
+                      <i className="bi bi-person me-2" /> {t('nav.profile')}
                     </Link>
                   </li>
                   {isStaff && (
                     <li>
                       <Link className="dropdown-item" to="/digital-officer/dashboard">
-                        <i className="bi bi-cpu me-2" /> Digital & Devices Dashboard
+                        <i className="bi bi-cpu me-2" /> {t('nav.digitalManagement')}
                       </Link>
                     </li>
                   )}
                   <li>
                     <Link className="dropdown-item" to="/notifications">
-                      <i className="bi bi-bell me-2" /> Notifications
+                      <i className="bi bi-bell me-2" /> {t('nav.notifications')}
                     </Link>
                   </li>
                   <li>
                     <Link className="dropdown-item" to="/change-password">
-                      <i className="bi bi-key me-2" /> Change Password
+                      <i className="bi bi-key me-2" /> {t('nav.changePassword')}
                     </Link>
                   </li>
                   <li><hr className="dropdown-divider" /></li>
                   <li>
                     <button className="dropdown-item text-danger" onClick={handleLogout}>
-                      <i className="bi bi-box-arrow-right me-2" /> Logout
+                      <i className="bi bi-box-arrow-right me-2" /> {t('nav.logout')}
                     </button>
                   </li>
                 </ul>

@@ -177,6 +177,21 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const updateUser = (updatedFields) => {
+    setUser((previous) => {
+      const merged =
+        typeof updatedFields === 'function'
+          ? updatedFields(previous)
+          : { ...(previous || {}), ...(updatedFields || {}) };
+      try {
+        localStorage.setItem('user_data', JSON.stringify(merged));
+      } catch {
+        // Ignore storage errors
+      }
+      return merged;
+    });
+  };
+
   const logout = () => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
@@ -198,6 +213,7 @@ export const AuthProvider = ({ children }) => {
         register,
         logout,
         checkAuth,
+        updateUser,
       }}
     >
       {children}

@@ -104,6 +104,8 @@ class FineReportListCreateView(APIView):
                 f"{report.get_reason_display().lower()} report. "
                 "Please review the report."
             ),
+            link=f"/fines?tab=reports&report_id={report.pk}",
+            priority="urgent",
             data={
                 "report_id": report.pk,
                 "reported_by": str(request.user.pk),
@@ -114,6 +116,13 @@ class FineReportListCreateView(APIView):
                     else None
                 ),
                 "reason": report.reason,
+                "i18n": {
+                    "key": "fine_report_submitted",
+                    "params": {
+                        "username": request.user.username,
+                        "reason": report.reason,
+                    },
+                },
             },
         )
 
@@ -277,6 +286,12 @@ class FineReportReviewView(APIView):
                     else "Fine Report Rejected"
                 ),
                 message=notification_message,
+                link=(
+                    f"/fines?fine_id={report.generated_fine_id}"
+                    if decision == "approved" and report.generated_fine_id
+                    else f"/fines?tab=reports&report_id={report.pk}"
+                ),
+                priority="high" if decision == "approved" else "medium",
                 data={
                     "report_id": report.pk,
                     "decision": decision,
@@ -290,6 +305,22 @@ class FineReportReviewView(APIView):
                         if approved_amount is not None
                         else None
                     ),
+                    "i18n": {
+                        "key": (
+                            "fine_report_approved"
+                            if decision == "approved"
+                            else "fine_report_rejected"
+                        ),
+                        "params": {
+                            "reason": report.reason,
+                            "amount": (
+                                str(approved_amount)
+                                if approved_amount is not None
+                                else ""
+                            ),
+                            "note": response_text,
+                        },
+                    },
                 },
             )
 
@@ -394,6 +425,8 @@ class FineExtensionRequestListCreateView(APIView):
                 f"Requested payment deadline: "
                 f"{extension_request.requested_until}."
             ),
+            link=f"/fines?tab=extensions&fine_id={locked_fine.pk}",
+            priority="high",
             data={
                 "extension_request_id": extension_request.pk,
                 "fine_id": locked_fine.pk,
@@ -402,6 +435,14 @@ class FineExtensionRequestListCreateView(APIView):
                 "requested_until": str(
                     extension_request.requested_until
                 ),
+                "i18n": {
+                    "key": "fine_extension_requested",
+                    "params": {
+                        "username": request.user.username,
+                        "fine_id": locked_fine.pk,
+                        "requested_until": str(extension_request.requested_until),
+                    },
+                },
             },
         )
 
@@ -551,12 +592,22 @@ class FineExtensionRequestReviewView(APIView):
                         f"is {final_date}. "
                         f"Librarian explanation: {decision_note}"
                     ),
+                    link=f"/fines?tab=extensions&fine_id={fine.pk}",
+                    priority="medium",
                     data={
                         "extension_request_id": extension_request.pk,
                         "fine_id": fine.pk,
                         "decision": "approved",
                         "approved_until": str(final_date),
                         "decision_note": decision_note,
+                        "i18n": {
+                            "key": "fine_extension_approved",
+                            "params": {
+                                "fine_id": fine.pk,
+                                "approved_until": str(final_date),
+                                "note": decision_note,
+                            },
+                        },
                     },
                 )
 
@@ -599,11 +650,20 @@ class FineExtensionRequestReviewView(APIView):
                         f"#{extension_request.fine_id} has been rejected. "
                         f"Librarian explanation: {decision_note}"
                     ),
+                    link=f"/fines?tab=extensions&fine_id={extension_request.fine_id}",
+                    priority="medium",
                     data={
                         "extension_request_id": extension_request.pk,
                         "fine_id": extension_request.fine_id,
                         "decision": "rejected",
                         "decision_note": decision_note,
+                        "i18n": {
+                            "key": "fine_extension_rejected",
+                            "params": {
+                                "fine_id": extension_request.fine_id,
+                                "note": decision_note,
+                            },
+                        },
                     },
                 )
 
@@ -731,7 +791,21 @@ class FineCreateView(APIView):
                 type="fine_issued",
                 title="New Library Fine Issued",
                 message=f"A fine of ETB {fine.amount} ({fine.get_reason_display()}) was issued: {description}",
-                data={"fine_id": fine.pk, "amount": str(fine.amount), "reason": fine.reason},
+                link=f"/fines?fine_id={fine.pk}",
+                priority="high",
+                data={
+                    "fine_id": fine.pk,
+                    "amount": str(fine.amount),
+                    "reason": fine.reason,
+                    "i18n": {
+                        "key": "fine_issued",
+                        "params": {
+                            "amount": str(fine.amount),
+                            "reason": fine.reason,
+                            "description": description,
+                        },
+                    },
+                },
             )
 
         return Response(
@@ -773,7 +847,20 @@ class FineWaiveView(APIView):
                 type="fine_waived",
                 title="Library Fine Waived",
                 message=f"Your fine #{fine.pk} (ETB {fine.amount}) was waived. Note: {note}",
-                data={"fine_id": fine.pk, "note": note},
+                link=f"/fines?fine_id={fine.pk}",
+                priority="medium",
+                data={
+                    "fine_id": fine.pk,
+                    "note": note,
+                    "i18n": {
+                        "key": "fine_waived",
+                        "params": {
+                            "fine_id": fine.pk,
+                            "amount": str(fine.amount),
+                            "note": note,
+                        },
+                    },
+                },
             )
 
         return Response(
@@ -866,7 +953,23 @@ class FineManualPaymentView(APIView):
                 type="payment_confirmation",
                 title="In-Person Fine Payment Recorded",
                 message=f"A payment of ETB {amount} for Fine #{fine.pk} (Ref: {tx_ref}) was recorded by {request.user.username}.",
-                data={"fine_id": fine.pk, "payment_id": payment.pk, "tx_ref": tx_ref, "amount": str(amount)},
+                link=f"/fines?tab=payments&fine_id={fine.pk}",
+                priority="medium",
+                data={
+                    "fine_id": fine.pk,
+                    "payment_id": payment.pk,
+                    "tx_ref": tx_ref,
+                    "amount": str(amount),
+                    "i18n": {
+                        "key": "fine_manual_payment_recorded",
+                        "params": {
+                            "amount": str(amount),
+                            "fine_id": fine.pk,
+                            "tx_ref": tx_ref,
+                            "username": request.user.username,
+                        },
+                    },
+                },
             )
 
         return Response(

@@ -390,6 +390,7 @@ const BookDetails = () => {
               <div className="row mb-3">
 
                 <div className="col-md-6">
+                  <div className="table-responsive">
                   <table className="table table-sm">
                     <tbody>
                       <tr>
@@ -413,9 +414,11 @@ const BookDetails = () => {
                       </tr>
                     </tbody>
                   </table>
+                  </div>
                 </div>
 
                 <div className="col-md-6">
+                  <div className="table-responsive">
                   <table className="table table-sm">
                     <tbody>
                       <tr>
@@ -439,6 +442,7 @@ const BookDetails = () => {
                       </tr>
                     </tbody>
                   </table>
+                  </div>
                 </div>
 
               </div>

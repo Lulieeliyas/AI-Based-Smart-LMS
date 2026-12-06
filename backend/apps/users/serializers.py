@@ -16,6 +16,7 @@ class UserSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'username', 'email', 'first_name', 'last_name', 'full_name',
             'role', 'phone', 'department', 'student_id', 'profile_picture',
+            'preferred_language',
             'max_books_allowed', 'is_active', 'is_staff', 'is_superuser',
             'is_email_verified', 'last_login', 'created_at', 'updated_at',
             'active_borrowings_count', 'can_borrow'
@@ -32,6 +33,7 @@ class UserSerializer(serializers.ModelSerializer):
             'phone': {'required': False},
             'department': {'required': False},
             'student_id': {'required': False},
+            'preferred_language': {'required': False},
         }
 
     def get_full_name(self, obj):

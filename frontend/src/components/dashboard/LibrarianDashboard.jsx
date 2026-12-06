@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
@@ -54,6 +54,8 @@ const initialInspection = {
 export default function LibrarianDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const highlightedBorrowId = searchParams.get('borrow_id') || '';
 
   const [permissions, setPermissions] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -525,7 +527,14 @@ export default function LibrarianDashboard() {
         {pendingRequests.length ? (
           <div className="lib-workflow-grid">
             {pendingRequests.map((record) => (
-              <article className="lib-workflow-card" key={record.id}>
+              <article
+                className={`lib-workflow-card ${
+                  highlightedBorrowId && String(record.id) === String(highlightedBorrowId)
+                    ? 'border border-primary border-2'
+                    : ''
+                }`}
+                key={record.id}
+              >
                 <h3>{getBookTitle(record)}</h3>
                 <p>Student: {getMemberName(record)}</p>
                 <p>Request ID: #{record.id}</p>

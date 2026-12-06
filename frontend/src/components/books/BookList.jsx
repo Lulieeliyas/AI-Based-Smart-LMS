@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Recommendations from '../recommendations/Recommendations';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
 import apiClient from '../../services/apiClient';
@@ -8,12 +8,13 @@ import recommendationService from '../../services/recommendationService';
 import BookReaderModal from './BookReaderModal';
 
 const BookList = () => {
+  const [searchParams] = useSearchParams();
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [section, setSection] = useState('');
-  const [shelf, setShelf] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
+  const [category, setCategory] = useState(() => searchParams.get('category') || '');
+  const [section, setSection] = useState(() => searchParams.get('section') || '');
+  const [shelf, setShelf] = useState(() => searchParams.get('shelf') || '');
   const [accessType, setAccessType] = useState('');
   const [categories, setCategories] = useState([]);
   const [sections, setSections] = useState([]);

@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { toast } from 'react-toastify';
 import userService from '../../services/userService';
 
@@ -28,6 +29,7 @@ const getProfileData = (response) => {
 
 const UserProfile = () => {
   const { user, updateUser } = useAuth();
+  const { language, languages, setLanguage, t } = useLanguage();
 
   const [profile, setProfile] = useState(emptyProfile);
   const [selectedPicture, setSelectedPicture] = useState(null);
@@ -393,6 +395,25 @@ const UserProfile = () => {
                     onChange={handleChange}
                     placeholder="Enter your phone number"
                   />
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label">{t('language.preferenceTitle')}</label>
+                  <select
+                    name="preferred_language"
+                    className="form-select"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                  >
+                    {languages.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.nativeLabel} ({lang.label})
+                      </option>
+                    ))}
+                  </select>
+                  <small className="text-muted">
+                    {t('language.preferenceHelp')}
+                  </small>
                 </div>
 
                 <div className="mb-4">

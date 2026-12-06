@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import api from "../../services/apiClient";
+import { useLanguage } from "../../context/LanguageContext";
 
 const MyProfilePanel = () => {
+  const { language, languages, setLanguage, t } = useLanguage();
   const [profile, setProfile] = useState({
     username: "",
     email: "",
@@ -140,6 +142,22 @@ const MyProfilePanel = () => {
                       onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
                     />
                   </div>
+                </div>
+                <div className="mb-2">
+                  <label className="form-label small fw-semibold">
+                    {t("language.preferenceTitle")}
+                  </label>
+                  <select
+                    className="form-select form-select-sm"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                  >
+                    {languages.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.nativeLabel} ({lang.label})
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <button type="submit" className="btn btn-primary btn-sm mt-2" disabled={saving}>
                   {saving ? "Saving..." : "Save Profile Changes"}

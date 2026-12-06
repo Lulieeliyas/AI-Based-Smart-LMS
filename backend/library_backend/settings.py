@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     'apps.notifications',
     'apps.fines',
     'apps.admin_panel',
+    'apps.rbac',
 ]
 
 MIDDLEWARE = [

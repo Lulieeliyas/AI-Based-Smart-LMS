@@ -198,6 +198,8 @@ class BookListCreateView(generics.ListCreateAPIView):
 
         try:
             NotificationService.notify_librarians_book_event(book=book, event='added')
+            if getattr(book, 'available_copies', 0) > 0:
+                NotificationService.notify_members_book_available(book=book, event='added')
         except Exception as exc:
             logger.warning("Notification error on book added: %s", exc)
 
@@ -227,7 +229,9 @@ class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
         return obj
 
     def perform_update(self, serializer):
-        old_pdf = getattr(self.get_object(), 'pdf_file', None)
+        existing = self.get_object()
+        old_pdf = getattr(existing, 'pdf_file', None)
+        old_available = getattr(existing, 'available_copies', 0)
         book = serializer.save()
 
         # If PDF changed or was added, re-apply the MAU university seal watermark
@@ -239,6 +243,8 @@ class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
 
         try:
             NotificationService.notify_librarians_book_event(book=book, event='updated')
+            if old_available <= 0 and getattr(book, 'available_copies', 0) > 0:
+                NotificationService.notify_members_book_available(book=book, event='available')
         except Exception as exc:
             logger.warning("Notification error on book updated: %s", exc)
 

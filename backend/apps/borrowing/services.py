@@ -8,6 +8,7 @@ from django.utils import timezone
 from apps.books.models import Book
 from apps.users.models import AuthorizedUser
 from apps.notifications.models import Notification
+from apps.notifications.services import NotificationService
 from apps.fines.models import Fine, FinePayment
 
 from .models import BorrowRecord
@@ -64,13 +65,27 @@ def calculate_overdue_fine(due_date, calculation_date=None):
     return (daily_rate * days_late).quantize(Decimal("0.01"))
 
 
-def _notify(user, title, message):
+def _notify(
+    user,
+    title,
+    message,
+    notif_type="borrow_activity",
+    link="/borrowings",
+    priority="medium",
+    data=None,
+):
     if user:
+        payload = dict(data or {})
+        if link and "link" not in payload:
+            payload["link"] = link
         Notification.objects.create(
             user=user,
-            type="system",
+            type=notif_type,
             title=title,
             message=message,
+            link=link,
+            priority=priority,
+            data=payload,
         )
 
 
@@ -126,7 +141,18 @@ def issue_book(user, book_id):
         user,
         "Borrowing Request Submitted",
         f"Your request for '{book.title}' is waiting for librarian approval.",
+        notif_type="borrow_activity",
+        link=f"/borrowings?borrow_id={record.id}",
+        data={
+            "borrow_id": record.id,
+            "book_id": book.id,
+            "i18n": {
+                "key": "borrow_request_submitted",
+                "params": {"title": book.title},
+            },
+        },
     )
+    NotificationService.notify_librarians_borrow_event(record, event="requested")
     return record
 
 
@@ -168,6 +194,18 @@ def approve_borrow(record_id, librarian):
         record.user,
         "Borrowing Request Approved",
         f"Your request for '{book.title}' was approved. Due date: {record.due_date}.",
+        notif_type="borrow_activity",
+        link=f"/borrowings?borrow_id={record.id}",
+        priority="high",
+        data={
+            "borrow_id": record.id,
+            "book_id": book.id,
+            "due_date": str(record.due_date),
+            "i18n": {
+                "key": "borrow_request_approved",
+                "params": {"title": book.title, "due_date": str(record.due_date)},
+            },
+        },
     )
     return record
 
@@ -190,6 +228,17 @@ def reject_borrow(record_id, librarian):
         record.user,
         "Borrowing Request Rejected",
         f"Your request for '{record.book.title}' was rejected by the librarian.",
+        notif_type="borrow_activity",
+        link=f"/borrowings?borrow_id={record.id}",
+        priority="high",
+        data={
+            "borrow_id": record.id,
+            "book_id": record.book_id,
+            "i18n": {
+                "key": "borrow_request_rejected",
+                "params": {"title": record.book.title},
+            },
+        },
     )
 
     return record
@@ -225,6 +274,16 @@ def request_return(user, record_id):
             user,
             "Borrowing Request Closed",
             f"Your pending request for '{record.book.title}' was returned/closed.",
+            notif_type="borrow_activity",
+            link=f"/borrowings?borrow_id={record.id}",
+            data={
+                "borrow_id": record.id,
+                "book_id": record.book_id,
+                "i18n": {
+                    "key": "borrow_request_closed",
+                    "params": {"title": record.book.title},
+                },
+            },
         )
         return record
 
@@ -277,6 +336,21 @@ def request_return(user, record_id):
             user,
             "Fine Payment Required for Return",
             f"A fine of ETB {fine_amount} applies to '{record.book.title}'. Please pay and upload your receipt to complete the return.",
+            notif_type="fine_update",
+            link="/fines",
+            priority="high",
+            data={
+                "borrow_id": record.id,
+                "book_id": record.book_id,
+                "amount": str(fine_amount),
+                "i18n": {
+                    "key": "return_fine_required",
+                    "params": {
+                        "title": record.book.title,
+                        "amount": str(fine_amount),
+                    },
+                },
+            },
         )
         return record
 
@@ -288,6 +362,20 @@ def request_return(user, record_id):
         user,
         "Return Request Submitted",
         f"Your return request for '{record.book.title}' was sent to the librarian.",
+        notif_type="borrow_activity",
+        link=f"/borrowings?borrow_id={record.id}",
+        data={
+            "borrow_id": record.id,
+            "book_id": record.book_id,
+            "i18n": {
+                "key": "return_request_submitted",
+                "params": {"title": record.book.title},
+            },
+        },
+    )
+    NotificationService.notify_librarians_borrow_event(
+        record,
+        event="return_requested",
     )
 
     return record
@@ -445,6 +533,21 @@ def inspect_return(
             f"Inspection completed for '{record.book.title}'. "
             f"Inspection fine: ETB {total_fine}."
         ),
+        notif_type="fine_update" if total_fine > Decimal("0.00") else "return_confirmation",
+        link="/fines" if total_fine > Decimal("0.00") else f"/borrowings?borrow_id={record.id}",
+        priority="high" if total_fine > Decimal("0.00") else "medium",
+        data={
+            "borrow_id": record.id,
+            "book_id": record.book_id,
+            "fine": str(total_fine),
+            "i18n": {
+                "key": "return_inspection_completed",
+                "params": {
+                    "title": record.book.title,
+                    "fine": str(total_fine),
+                },
+            },
+        },
     )
 
     return record
@@ -527,6 +630,18 @@ def verify_fine_payment(
             "All fines for this borrowing record are settled. "
             "Please complete the return with the librarian."
         ),
+        notif_type="fine_payment_successful",
+        link=f"/borrowings?borrow_id={record.id}",
+        priority="medium",
+        data={
+            "borrow_id": record.id,
+            "book_id": record.book_id,
+            "tx_ref": resolved_tx_ref,
+            "i18n": {
+                "key": "borrow_fine_payment_verified",
+                "params": {"tx_ref": resolved_tx_ref},
+            },
+        },
     )
 
     return record
@@ -576,7 +691,9 @@ def finalize_return(record_id, librarian):
     )
 
     # A lost book must not be added back to available inventory.
+    became_available = False
     if record.damage_status != BorrowRecord.DamageStatus.LOST:
+        became_available = record.book.available_copies == 0
         record.book.available_copies += 1
         record.book.save(update_fields=["available_copies"])
 
@@ -584,7 +701,23 @@ def finalize_return(record_id, librarian):
         record.user,
         "Book Return Confirmed",
         f"The return of '{record.book.title}' has been finalized.",
+        notif_type="return_confirmation",
+        link=f"/borrowings?borrow_id={record.id}",
+        data={
+            "borrow_id": record.id,
+            "book_id": record.book_id,
+            "i18n": {
+                "key": "return_confirmed",
+                "params": {"title": record.book.title},
+            },
+        },
     )
+
+    if became_available:
+        NotificationService.notify_members_book_available(
+            record.book,
+            event="available",
+        )
 
     return record
 
@@ -643,7 +776,18 @@ def librarian_direct_issue(librarian, target_user, book_id, custom_due_date=None
     _notify(
         target_user,
         "Book Issued by Librarian",
-        f"'{book.title}' has been issued to you. Due date: {due_date}."
+        f"'{book.title}' has been issued to you. Due date: {due_date}.",
+        notif_type="borrow_activity",
+        link=f"/borrowings?borrow_id={record.id}",
+        data={
+            "borrow_id": record.id,
+            "book_id": book.id,
+            "due_date": str(due_date),
+            "i18n": {
+                "key": "book_issued_by_librarian",
+                "params": {"title": book.title, "due_date": str(due_date)},
+            },
+        },
     )
 
     return record
@@ -676,7 +820,21 @@ def renew_borrowing(record_id, user_or_staff, extra_days=14):
     _notify(
         record.user,
         "Borrowing Renewed",
-        f"Borrowing for '{record.book.title}' has been extended to {new_due_date}."
+        f"Borrowing for '{record.book.title}' has been extended to {new_due_date}.",
+        notif_type="borrow_activity",
+        link=f"/borrowings?borrow_id={record.id}",
+        data={
+            "borrow_id": record.id,
+            "book_id": record.book_id,
+            "due_date": str(new_due_date),
+            "i18n": {
+                "key": "borrowing_renewed",
+                "params": {
+                    "title": record.book.title,
+                    "due_date": str(new_due_date),
+                },
+            },
+        },
     )
 
     return record

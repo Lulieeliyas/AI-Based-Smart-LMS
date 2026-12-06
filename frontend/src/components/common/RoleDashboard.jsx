@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useRbac } from '../../context/RbacContext';
 import externalDashboardService from '../../services/externalDashboardService';
 import PublicDashboard from '../public/PublicDashboard';
 
 const RoleDashboard = () => {
   const { user, isAuthenticated, loading } = useAuth();
+  const { default_dashboard, loading: rbacLoading } = useRbac();
   const [externalTarget, setExternalTarget] = useState(null);
   const [checkingExternal, setCheckingExternal] = useState(false);
 
@@ -35,7 +37,7 @@ const RoleDashboard = () => {
     };
   }, [isAuthenticated, user, role]);
 
-  if (loading || checkingExternal) {
+  if (loading || checkingExternal || rbacLoading) {
     return <p>Loading your dashboard...</p>;
   }
 
@@ -46,6 +48,10 @@ const RoleDashboard = () => {
 
   if (externalTarget) {
     return <Navigate to={externalTarget} replace />;
+  }
+
+  if (default_dashboard?.slug) {
+    return <Navigate to={`/workspace/${default_dashboard.slug}`} replace />;
   }
 
   switch (role) {

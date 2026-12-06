@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import digitalService, { toAbsoluteUrl } from '../../services/digitalService';
@@ -102,6 +103,8 @@ const getActionLabel = (resource) => {
 
 const DigitalResources = () => {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const targetResourceId = searchParams.get('resource_id');
   const [resources, setResources] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stats, setStats] = useState(null);
@@ -135,6 +138,14 @@ const DigitalResources = () => {
     fetchCategories();
     if (isOfficer) fetchStats();
   }, []);
+
+  useEffect(() => {
+    if (!targetResourceId || resources.length === 0) return;
+    const matched = resources.find((item) => String(item.id) === String(targetResourceId));
+    if (matched) {
+      setViewingResource(matched);
+    }
+  }, [targetResourceId, resources]);
 
   const fetchResources = async () => {
     setLoading(true);

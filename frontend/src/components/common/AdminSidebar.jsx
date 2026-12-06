@@ -1,10 +1,21 @@
 
 import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { useLanguage } from '../../context/LanguageContext';
+import { useNotifications } from '../../context/NotificationContext';
+import { useRbac } from '../../context/RbacContext';
 import externalDashboardService from '../../services/externalDashboardService';
 import './AdminSidebar.css';
 
 function AdminSidebar({ user, expanded, onToggle }) {
+    const { t } = useLanguage();
+    const { unreadCount } = useNotifications();
+    const {
+        dashboards: rbacDashboards,
+        pages: rbacPages,
+        navigation: rbacNavigation,
+        hasPermission,
+    } = useRbac();
     const [openGroup, setOpenGroup] = useState(null);
     const [extInfo, setExtInfo] = useState({
         dashboards: [],
@@ -52,10 +63,17 @@ function AdminSidebar({ user, expanded, onToggle }) {
         );
     };
 
+    const handleItemNavigate = () => {
+        if (expanded && typeof window !== 'undefined' && window.innerWidth < 992) {
+            onToggle();
+        }
+    };
+
     const Item = ({ to, icon, children }) => (
         <NavLink
             to={to}
             end
+            onClick={handleItemNavigate}
             className={({ isActive }) =>
                 `sidebar-link ${isActive ? 'active' : ''}`
             }
@@ -96,6 +114,14 @@ function AdminSidebar({ user, expanded, onToggle }) {
     );
 
     return (
+        <>
+        {expanded && (
+            <div
+                className="sidebar-overlay"
+                onClick={onToggle}
+                aria-hidden="true"
+            />
+        )}
         <aside
             className={`admin-sidebar ${
                 expanded ? 'expanded' : 'collapsed'
@@ -142,6 +168,42 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         >
                             Dashboard
                         </Item>
+
+                        {(rbacDashboards.length > 0 || rbacPages.length > 0 || rbacNavigation.length > 0) && (
+                            <Group
+                                id="dynamic-workspaces"
+                                icon="bi-layout-wtf"
+                                title="My Workspaces"
+                            >
+                                {rbacDashboards.map((d) => (
+                                    <Item
+                                        key={`dash-${d.id}`}
+                                        to={`/workspace/${d.slug}`}
+                                        icon="bi-speedometer"
+                                    >
+                                        {d.name}
+                                    </Item>
+                                ))}
+                                {rbacPages.map((p) => (
+                                    <Item
+                                        key={`page-${p.id}`}
+                                        to={`/p/${p.slug}`}
+                                        icon="bi-file-earmark-text"
+                                    >
+                                        {p.title}
+                                    </Item>
+                                ))}
+                                {rbacNavigation.map((n) => (
+                                    <Item
+                                        key={`nav-${n.id}`}
+                                        to={n.path}
+                                        icon={n.icon || 'bi-link-45deg'}
+                                    >
+                                        {n.label}
+                                    </Item>
+                                ))}
+                            </Group>
+                        )}
 
                         {externalDashboards.length > 0 && (
                             <Group
@@ -327,6 +389,15 @@ function AdminSidebar({ user, expanded, onToggle }) {
                                 >
                                     Audit Logs
                                 </Item>
+
+                                {(role === 'admin' || hasPermission('admin_panel.manage')) && (
+                                    <Item
+                                        to="/admin/rbac"
+                                        icon="bi-shield-lock"
+                                    >
+                                        RBAC &amp; Studio
+                                    </Item>
+                                )}
                             </>
                         )}
 
@@ -342,7 +413,12 @@ function AdminSidebar({ user, expanded, onToggle }) {
                                     to="/notifications"
                                     icon="bi-bell"
                                 >
-                                    Notifications
+                                    {t('nav.notifications')}
+                                    {unreadCount > 0 && (
+                                        <span className="badge bg-danger ms-2">
+                                            {unreadCount > 99 ? '99+' : unreadCount}
+                                        </span>
+                                    )}
                                 </Item>
 
                                 <Item
@@ -373,6 +449,7 @@ function AdminSidebar({ user, expanded, onToggle }) {
                 </>
             )}
         </aside>
+        </>
     );
 }
 

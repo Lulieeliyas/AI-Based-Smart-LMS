@@ -1,5 +1,6 @@
 // src/components/reports/Reports.jsx
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   Area,
@@ -57,6 +58,8 @@ const getErrorMessage = (error) =>
 
 const Reports = () => {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const highlightedSubmissionId = searchParams.get('submission_id') || '';
   const role = user?.role;
 
   const isSubmitter = SUBMITTER_ROLES.includes(role);
@@ -469,7 +472,13 @@ const Reports = () => {
         <div className="row g-3">
           {submissions.map((submission) => (
             <div className="col-12" key={submission.id}>
-              <div className="card shadow-sm">
+              <div
+                className={`card shadow-sm ${
+                  highlightedSubmissionId && String(submission.id) === String(highlightedSubmissionId)
+                    ? 'border-primary border-2'
+                    : ''
+                }`}
+              >
                 <div className="card-body">
                   <div className="d-flex justify-content-between align-items-start flex-wrap gap-2">
                     <h5>{submission.title}</h5>
@@ -678,7 +687,13 @@ const Reports = () => {
           <div className="row g-3">
             {submissions.map((submission) => (
               <div className="col-12" key={submission.id}>
-                <div className="card border">
+                <div
+                  className={`card border ${
+                    highlightedSubmissionId && String(submission.id) === String(highlightedSubmissionId)
+                      ? 'border-primary border-2'
+                      : ''
+                  }`}
+                >
                   <div className="card-body">
                     <div className="d-flex justify-content-between flex-wrap gap-2">
                       <h5>{submission.title}</h5>

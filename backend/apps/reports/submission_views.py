@@ -56,6 +56,7 @@ def notify_roles(roles, title, message, submission):
             type='system',
             title=title,
             message=message,
+            link=f'/reports?submission_id={submission.id}',
             data={
                 'kind': 'report_submission',
                 'submission_id': submission.id,
@@ -106,10 +107,19 @@ class ReportSubmissionListCreateView(generics.ListCreateAPIView):
                 type='system',
                 title='New report submitted',
                 message=f'{request.user.username} submitted a report: {submission.title}',
+                link=f'/reports?submission_id={submission.id}',
+                priority='high',
                 data={
                     'kind': 'report_submission',
                     'submission_id': submission.id,
                     'status': submission.status,
+                    'i18n': {
+                        'key': 'report_submitted',
+                        'params': {
+                            'username': request.user.username,
+                            'title': submission.title,
+                        },
+                    },
                 }
             )
 
@@ -330,10 +340,19 @@ class LibrarianForwardSubmissionView(APIView):
                     f'{request.user.username} forwarded '
                     f'"{submission.title}" for administrator review.'
                 ),
+                link=f'/reports?submission_id={submission.id}',
+                priority='high',
                 data={
                     'kind': 'report_forwarded',
                     'submission_id': submission.id,
                     'status': submission.status,
+                    'i18n': {
+                        'key': 'report_forwarded',
+                        'params': {
+                            'username': request.user.username,
+                            'title': submission.title,
+                        },
+                    },
                 }
             )
 

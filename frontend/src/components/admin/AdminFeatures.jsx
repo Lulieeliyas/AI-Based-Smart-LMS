@@ -12,6 +12,7 @@ const AdminFeatures = () => {
             description: 'Manage users and system access',
             icon: 'bi-people-fill',
             links: [
+                { to: '/admin/rbac', label: 'Dynamic RBAC & No-Code Studio', icon: 'bi-shield-lock' },
                 { to: '/users', label: 'User Management', icon: 'bi-person-gear' },
                 { to: '/admin/audit', label: 'Audit Logs & IP Tracking', icon: 'bi-shield-check' },
             ],

@@ -197,37 +197,24 @@ class DigitalResourceListCreateView(generics.ListCreateAPIView):
 
         return queryset
 
-        def perform_create(self, serializer):
-            user = self.request.user
-            is_officer = is_digital_officer(user)
-            initial_status = "verified" if is_officer else "pending"
+    def perform_create(self, serializer):
+        user = self.request.user
+        is_officer = is_digital_officer(user)
+        initial_status = "verified" if is_officer else "pending"
 
-            resource = serializer.save(
-                uploaded_by=user,
-                quality_status=initial_status,
-                verified_by=user if is_officer else None,
-                verified_at=timezone.now() if is_officer else None,
-            )
+        resource = serializer.save(
+            uploaded_by=user,
+            quality_status=initial_status,
+            verified_by=user if is_officer else None,
+            verified_at=timezone.now() if is_officer else None,
+        )
 
         NotificationService.notify_digital_officers_resource_event(
             resource=resource,
             event='added',
         )
-
-        def perform_update(self, serializer):
-            resource = serializer.save()
-
-            NotificationService.notify_digital_officers_resource_event(
-                resource=resource,
-                event='updated',
-            )
-
-    def perform_destroy(self, instance):
-        NotificationService.notify_digital_officers_resource_event(
-            resource=instance,
-            event='deleted',
-        )
-        instance.delete()
+        if resource.quality_status == "verified":
+            NotificationService.notify_members_digital_resource_available(resource)
 
 
 class DigitalResourceDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -241,6 +228,24 @@ class DigitalResourceDetailView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.method in ("PUT", "PATCH", "DELETE"):
             return [IsAuthenticated(), IsDigitalOfficer()]
         return [AllowAny()]
+
+    def perform_update(self, serializer):
+        previous_status = getattr(self.get_object(), "quality_status", None)
+        resource = serializer.save()
+
+        NotificationService.notify_digital_officers_resource_event(
+            resource=resource,
+            event='updated',
+        )
+        if previous_status != "verified" and resource.quality_status == "verified":
+            NotificationService.notify_members_digital_resource_available(resource)
+
+    def perform_destroy(self, instance):
+        NotificationService.notify_digital_officers_resource_event(
+            resource=instance,
+            event='deleted',
+        )
+        instance.delete()
 
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -367,6 +372,7 @@ class DigitalResourceVerifyView(APIView):
 
     def post(self, request, pk):
         resource = get_object_or_404(DigitalResource, pk=pk)
+        previous_status = resource.quality_status
 
         action = request.data.get("action")
         quality_status = request.data.get("quality_status") or request.data.get(
@@ -407,6 +413,8 @@ class DigitalResourceVerifyView(APIView):
             resource=resource,
             event='status',
         )
+        if previous_status != "verified" and resource.quality_status == "verified":
+            NotificationService.notify_members_digital_resource_available(resource)
 
         return Response({
             "message": f"Resource status updated to {quality_status}.",
@@ -421,6 +429,7 @@ class DigitalResourcePublishView(APIView):
 
     def post(self, request, pk):
         resource = get_object_or_404(DigitalResource, pk=pk)
+        previous_status = resource.quality_status
         publish = request.data.get("is_published", True)
 
         if isinstance(publish, str):
@@ -442,6 +451,8 @@ class DigitalResourcePublishView(APIView):
             resource=resource,
             event='status',
         )
+        if previous_status != "verified" and resource.quality_status == "verified":
+            NotificationService.notify_members_digital_resource_available(resource)
 
         return Response({
             "message": message,

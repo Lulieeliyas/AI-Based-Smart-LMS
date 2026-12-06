@@ -47,8 +47,8 @@ export default function BorrowingRecordsPage() {
 
   return (
     <div className="container py-4">
-      <div className="d-flex justify-content-between mb-3">
-        <h2>Borrowing Records</h2>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 className="mb-0">Borrowing Records</h2>
         <select
           className="form-select w-auto"
           value={filter}
@@ -64,7 +64,8 @@ export default function BorrowingRecordsPage() {
         </select>
       </div>
 
-      <table className="table table-sm table-striped">
+      <div className="table-responsive">
+      <table className="table table-sm table-striped align-middle">
         <thead>
           <tr>
             <th>#</th><th>Book</th><th>Member</th><th>Issued</th>
@@ -97,6 +98,7 @@ export default function BorrowingRecordsPage() {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

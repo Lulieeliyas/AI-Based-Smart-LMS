@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useRbac } from '../../context/RbacContext';
 import apiClient from '../../services/apiClient';
 
 const getDashboardPathForRole = (role) => {
@@ -26,8 +27,10 @@ const ProtectedRoute = ({
   adminOnly = false,
   librarianOnly = false,
   requiredModule = null,
+  requiredPermission = null,
 }) => {
   const { user, loading } = useAuth();
+  const { hasPermission, roles: rbacRoles, loading: rbacLoading } = useRbac();
   const location = useLocation();
   const [moduleChecking, setModuleChecking] = useState(
     Boolean(requiredModule && user && user.role === 'librarian')
@@ -67,7 +70,7 @@ const ProtectedRoute = ({
     };
   }, [requiredModule, user]);
 
-  if (loading || moduleChecking) {
+  if (loading || moduleChecking || (requiredPermission && rbacLoading)) {
     return (
       <div className="text-center mt-5">
         <div className="spinner-border text-primary" role="status">
@@ -86,7 +89,22 @@ const ProtectedRoute = ({
   if (!requiredRoles && adminOnly) requiredRoles = ['admin'];
   if (!requiredRoles && librarianOnly) requiredRoles = ['admin', 'librarian'];
 
-  if (requiredRoles && !requiredRoles.includes(user.role)) {
+  const userRoleSlugs = new Set([
+    user.role,
+    ...(Array.isArray(rbacRoles) ? rbacRoles.map((r) => r.slug) : []),
+  ]);
+
+  const roleMatches =
+    !requiredRoles || requiredRoles.some((r) => userRoleSlugs.has(r));
+  const permissionMatches = requiredPermission
+    ? hasPermission(requiredPermission)
+    : false;
+
+  if (requiredRoles && !roleMatches && !permissionMatches) {
+    return <Navigate to={getDashboardPathForRole(user.role)} replace />;
+  }
+
+  if (requiredPermission && !permissionMatches) {
     return <Navigate to={getDashboardPathForRole(user.role)} replace />;
   }
 

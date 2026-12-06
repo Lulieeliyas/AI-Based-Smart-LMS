@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import userService from '../../services/userService';
 import { useAuth } from '../../context/AuthContext';
@@ -23,6 +24,8 @@ const AUTHORIZED_ROLES = [
 
 const UserManagement = () => {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const highlightedUserId = searchParams.get('user_id') || '';
 
   // Registered accounts
   const [users, setUsers] = useState([]);
@@ -40,7 +43,7 @@ const UserManagement = () => {
   const [savingRegisteredUser, setSavingRegisteredUser] = useState(false);
 
   // Registered-user search and pagination
-  const [userSearch, setUserSearch] = useState('');
+  const [userSearch, setUserSearch] = useState(highlightedUserId);
   const [currentPage, setCurrentPage] = useState(1);
   const [usersPerPage, setUsersPerPage] = useState('10');
 

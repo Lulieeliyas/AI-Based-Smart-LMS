@@ -17,6 +17,12 @@ class User(AbstractUser):
         ("guest", "Guest"),
     )
 
+    LANGUAGE_CHOICES = (
+        ("en", "English"),
+        ("am", "Amharic"),
+        ("om", "Afaan Oromoo"),
+    )
+
     id = models.UUIDField(
         primary_key=True,
         default=uuid.uuid4,
@@ -62,6 +68,11 @@ class User(AbstractUser):
 
     max_books_allowed = models.IntegerField(default=5)
     is_email_verified = models.BooleanField(default=False)
+    preferred_language = models.CharField(
+        max_length=10,
+        choices=LANGUAGE_CHOICES,
+        default="en",
+    )
 
     last_login_ip = models.GenericIPAddressField(
         null=True,
