@@ -12,6 +12,7 @@ from .models import (
     PageComponent,
     Permission,
     PermissionGroup,
+    RbacCategory,
     Role,
     RolePermission,
     UserRole,
@@ -19,6 +20,16 @@ from .models import (
 )
 
 User = get_user_model()
+
+
+class RbacCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RbacCategory
+        fields = [
+            'id', 'name', 'slug', 'scope', 'description',
+            'color', 'is_system', 'is_active', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['is_system', 'created_at', 'updated_at']
 
 
 class ModuleFeatureSerializer(serializers.ModelSerializer):

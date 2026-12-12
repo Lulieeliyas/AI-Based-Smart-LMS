@@ -103,15 +103,13 @@ def initialize_fine_payment(
     fine_id,
     user,
     requested_amount=None,
+    allow_staff=False,
 ):
     """
     Initialize a Chapa hosted checkout payment.
 
-    The fine must belong to the authenticated user.
-
-    Only one pending checkout is allowed per fine.
-    An existing pending checkout is reused, even if the user
-    requests a different amount.
+    The fine must belong to the authenticated user unless ``allow_staff`` is True
+    (for authorized librarians/admins initiating a Chapa link for a member).
 
     The Chapa HTTP request is made outside the database
     transaction to avoid holding database locks during
@@ -123,18 +121,17 @@ def initialize_fine_payment(
 
     # Step 1: Validate the fine and create a pending payment.
     with transaction.atomic():
-        fine = (
-            Fine.objects
-            .select_for_update()
-            .select_related("user")
-            .filter(pk=fine_id, user=user)
-            .first()
-        )
+        fine_qs = Fine.objects.select_for_update().select_related("user").filter(pk=fine_id)
+        if not allow_staff:
+            fine_qs = fine_qs.filter(user=user)
+        fine = fine_qs.first()
 
         if fine is None:
             raise ChapaPaymentError(
                 "Fine not found or access denied."
             )
+
+        fine_owner = fine.user
 
         if fine.status in {
             Fine.Status.PAID,
@@ -152,28 +149,6 @@ def initialize_fine_payment(
                 "This fine has no outstanding balance."
             )
 
-        pending_payment = (
-            FinePayment.objects
-            .filter(
-                fine=fine,
-                user=user,
-                status=FinePayment.Status.PENDING,
-            )
-            .order_by("-created_at")
-            .first()
-        )
-
-        # Reuse an existing checkout instead of creating
-        # another transaction for the same fine.
-        if pending_payment:
-            if pending_payment.checkout_url:
-                return pending_payment
-
-            raise ChapaPaymentError(
-                "A payment checkout is already being prepared. "
-                "Please try again shortly."
-            )
-
         amount = (
             _money(requested_amount)
             if requested_amount is not None
@@ -185,13 +160,43 @@ def initialize_fine_payment(
                 "Payment amount exceeds the outstanding balance."
             )
 
-        first_name, last_name = _customer_name(user)
+        pending_payment = (
+            FinePayment.objects
+            .filter(
+                fine=fine,
+                user=fine_owner,
+                provider=FinePayment.Provider.CHAPA,
+                status=FinePayment.Status.PENDING,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+
+        # Reuse an existing checkout for the same amount instead of creating
+        # another transaction for the same fine.
+        if pending_payment:
+            if pending_payment.checkout_url and pending_payment.amount == amount:
+                return pending_payment
+            if not pending_payment.checkout_url:
+                raise ChapaPaymentError(
+                    "A payment checkout is already being prepared. "
+                    "Please try again shortly."
+                )
+            # Requested amount changed: mark the old pending checkout as superseded.
+            pending_payment.status = FinePayment.Status.FAILED
+            pending_payment.provider_response = {
+                **(pending_payment.provider_response or {}),
+                "superseded": True,
+            }
+            pending_payment.save(update_fields=["status", "provider_response", "updated_at"])
+
+        first_name, last_name = _customer_name(fine_owner)
 
         tx_ref = f"LMS-FINE-{uuid.uuid4().hex}"
 
         payment = FinePayment.objects.create(
             fine=fine,
-            user=user,
+            user=fine_owner,
             amount=amount,
             currency=CURRENCY,
             provider=FinePayment.Provider.CHAPA,
@@ -213,7 +218,7 @@ def initialize_fine_payment(
         payload = {
             "amount": str(amount),
             "currency": CURRENCY,
-            "email": user.email,
+            "email": fine_owner.email,
             "first_name": first_name,
             "last_name": last_name,
             "tx_ref": tx_ref,
@@ -224,7 +229,11 @@ def initialize_fine_payment(
             },
         }
 
-        phone = (user.phone or "").strip()
+        backend_url = getattr(settings, "BACKEND_URL", "").strip().rstrip("/")
+        if backend_url:
+            payload["callback_url"] = f"{backend_url}/api/fines/payments/webhook/"
+
+        phone = (fine_owner.phone or "").strip()
 
         if phone:
             normalized_phone = phone
@@ -576,10 +585,7 @@ def verify_fine_payment(*, tx_ref, user=None):
                 linked_borrow.fine = locked_fine.outstanding_balance
                 update_fields.append("fine")
 
-            if (
-                locked_fine.status == Fine.Status.PAID
-                and linked_borrow.status == "awaiting_payment"
-            ):
+            if locked_fine.status == Fine.Status.PAID:
                 has_open_fines = (
                     Fine.objects
                     .filter(borrow_record_id=linked_borrow.pk)
@@ -587,8 +593,15 @@ def verify_fine_payment(*, tx_ref, user=None):
                     .exists()
                 )
                 if not has_open_fines:
-                    linked_borrow.status = "ready_to_return"
-                    update_fields.append("status")
+                    if linked_borrow.damage_status == "lost" or locked_fine.reason == Fine.Reason.LOST:
+                        linked_borrow.status = "returned"
+                        if not linked_borrow.return_date:
+                            linked_borrow.return_date = timezone.localdate()
+                            update_fields.append("return_date")
+                        update_fields.append("status")
+                    elif linked_borrow.status == "awaiting_payment":
+                        linked_borrow.status = "ready_to_return"
+                        update_fields.append("status")
 
             if update_fields:
                 linked_borrow.save(update_fields=update_fields)

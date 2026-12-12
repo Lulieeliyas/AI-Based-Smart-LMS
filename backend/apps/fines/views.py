@@ -692,7 +692,7 @@ def _sync_borrow_record_after_fine_settlement(fine):
         linked_borrow.fine = fine.outstanding_balance
         update_fields.append("fine")
 
-    if fine.status in (Fine.Status.PAID, Fine.Status.WAIVED) and linked_borrow.status == "awaiting_payment":
+    if fine.status in (Fine.Status.PAID, Fine.Status.WAIVED):
         has_open_fines = (
             Fine.objects
             .filter(borrow_record_id=linked_borrow.pk)
@@ -700,8 +700,15 @@ def _sync_borrow_record_after_fine_settlement(fine):
             .exists()
         )
         if not has_open_fines:
-            linked_borrow.status = "ready_to_return"
-            update_fields.append("status")
+            if linked_borrow.damage_status == "lost" or fine.reason == Fine.Reason.LOST:
+                linked_borrow.status = "returned"
+                if not linked_borrow.return_date:
+                    linked_borrow.return_date = timezone.localdate()
+                    update_fields.append("return_date")
+                update_fields.append("status")
+            elif linked_borrow.status == "awaiting_payment":
+                linked_borrow.status = "ready_to_return"
+                update_fields.append("status")
 
     if update_fields:
         linked_borrow.save(update_fields=update_fields)
@@ -785,6 +792,23 @@ class FineCreateView(APIView):
                 status=Fine.Status.UNPAID,
                 payment_due_date=payment_due_date,
             )
+
+            if borrow_record is not None and borrow_record.status != "returned":
+                if reason == Fine.Reason.LOST:
+                    borrow_record.damage_status = BorrowRecord.DamageStatus.LOST
+                    borrow_record.damage_fine = fine.amount
+                    borrow_record.fine = fine.amount
+                    borrow_record.status = BorrowRecord.Status.AWAITING_PAYMENT
+                    borrow_record.save(
+                        update_fields=["damage_status", "damage_fine", "fine", "status"]
+                    )
+                elif reason == Fine.Reason.DAMAGED:
+                    borrow_record.damage_fine = fine.amount
+                    borrow_record.fine = fine.amount
+                    borrow_record.status = BorrowRecord.Status.AWAITING_PAYMENT
+                    borrow_record.save(
+                        update_fields=["damage_fine", "fine", "status"]
+                    )
 
             NotificationService.create_notification(
                 user=target_user,

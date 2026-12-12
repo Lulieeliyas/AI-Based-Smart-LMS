@@ -30,7 +30,12 @@ const ProtectedRoute = ({
   requiredPermission = null,
 }) => {
   const { user, loading } = useAuth();
-  const { hasPermission, roles: rbacRoles, loading: rbacLoading } = useRbac();
+  const {
+    hasPermission,
+    roles: rbacRoles,
+    default_dashboard: defaultDashboard,
+    loading: rbacLoading,
+  } = useRbac();
   const location = useLocation();
   const [moduleChecking, setModuleChecking] = useState(
     Boolean(requiredModule && user && user.role === 'librarian')
@@ -54,7 +59,7 @@ const ProtectedRoute = ({
         const resps = Array.isArray(data.responsibilities) ? data.responsibilities : [];
         if (data.has_assignment && !resps.includes(requiredModule)) {
           setModuleAllowed(false);
-          setRedirectPath(data.default_external_dashboard?.external_url || '/external-dashboard');
+          setRedirectPath('/assigned-staff/dashboard');
         } else {
           setModuleAllowed(true);
         }
@@ -70,7 +75,7 @@ const ProtectedRoute = ({
     };
   }, [requiredModule, user]);
 
-  if (loading || moduleChecking || (requiredPermission && rbacLoading)) {
+  if (loading || moduleChecking || rbacLoading) {
     return (
       <div className="text-center mt-5">
         <div className="spinner-border text-primary" role="status">
@@ -89,10 +94,14 @@ const ProtectedRoute = ({
   if (!requiredRoles && adminOnly) requiredRoles = ['admin'];
   if (!requiredRoles && librarianOnly) requiredRoles = ['admin', 'librarian'];
 
-  const userRoleSlugs = new Set([
-    user.role,
-    ...(Array.isArray(rbacRoles) ? rbacRoles.map((r) => r.slug) : []),
-  ]);
+  const hasExplicitRbacRoles = Array.isArray(rbacRoles) && rbacRoles.length > 0;
+  const userRoleSlugs = new Set(
+    hasExplicitRbacRoles ? rbacRoles.map((r) => r.slug) : [user.role]
+  );
+
+  const fallbackTarget = defaultDashboard?.slug
+    ? `/workspace/${defaultDashboard.slug}`
+    : getDashboardPathForRole(user.role);
 
   const roleMatches =
     !requiredRoles || requiredRoles.some((r) => userRoleSlugs.has(r));
@@ -101,15 +110,15 @@ const ProtectedRoute = ({
     : false;
 
   if (requiredRoles && !roleMatches && !permissionMatches) {
-    return <Navigate to={getDashboardPathForRole(user.role)} replace />;
+    return <Navigate to={fallbackTarget} replace />;
   }
 
   if (requiredPermission && !permissionMatches) {
-    return <Navigate to={getDashboardPathForRole(user.role)} replace />;
+    return <Navigate to={fallbackTarget} replace />;
   }
 
   if (requiredModule && !moduleAllowed) {
-    return <Navigate to={redirectPath || '/external-dashboard'} replace />;
+    return <Navigate to={redirectPath || fallbackTarget} replace />;
   }
 
   return children;

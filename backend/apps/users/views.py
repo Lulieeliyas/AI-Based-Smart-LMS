@@ -540,28 +540,21 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
 
         if user == request.user:
             return Response(
-                {'error': 'You cannot deactivate your own account.'},
+                {'error': 'You cannot delete your own account.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        if not user.is_active:
-            return Response(
-                {'message': 'This user account is already deactivated.'},
-                status=status.HTTP_200_OK
-            )
-
         username = user.username
-        user.is_active = False
-        user.save(update_fields=['is_active', 'updated_at'])
+        user.delete()
 
         UserActivityLog.objects.create(
             user=request.user,
-            action='update',
-            description=f'Deactivated user account: {username}'
+            action='delete',
+            description=f'Deleted user account: {username}'
         )
 
         return Response(
-            {'message': f'User account "{username}" deactivated successfully.'},
+            {'message': f'User account "{username}" deleted successfully.'},
             status=status.HTTP_200_OK
         )
 
@@ -1307,6 +1300,7 @@ class AuthorizedUserListCreateView(generics.GenericAPIView):
                 "phone",
                 "department",
                 "role",
+                "rbac_role_slug",
                 "is_authorized",
                 "imported_at",
                 "updated_at",
@@ -1325,6 +1319,7 @@ class AuthorizedUserListCreateView(generics.GenericAPIView):
         phone = str(data.get("phone", "")).strip()
         department = str(data.get("department", "")).strip()
         role = str(data.get("role", "student")).strip().lower()
+        rbac_role_slug = str(data.get("rbac_role_slug", "")).strip()
 
         if not all([student_id, first_name, last_name, email]):
             return Response(
@@ -1342,13 +1337,22 @@ class AuthorizedUserListCreateView(generics.GenericAPIView):
         }
 
         if role not in allowed_roles:
-            return Response(
-                {
-                    "error": "Invalid role.",
-                    "allowed_roles": sorted(allowed_roles),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            from apps.rbac.models import Role as RbacRole
+            if RbacRole.objects.filter(slug=role, is_active=True).exists():
+                rbac_role_slug = role
+                role = "student"
+            else:
+                return Response(
+                    {
+                        "error": "Invalid role.",
+                        "allowed_roles": sorted(allowed_roles),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        elif rbac_role_slug:
+            from apps.rbac.models import Role as RbacRole
+            if not RbacRole.objects.filter(slug=rbac_role_slug, is_active=True).exists():
+                rbac_role_slug = ""
 
         try:
             validate_email(email)
@@ -1391,6 +1395,7 @@ class AuthorizedUserListCreateView(generics.GenericAPIView):
                     phone=phone,
                     department=department,
                     role=role,
+                    rbac_role_slug=rbac_role_slug,
                     is_authorized=True,
                 )
         except IntegrityError:
@@ -1411,6 +1416,7 @@ class AuthorizedUserListCreateView(generics.GenericAPIView):
                     "phone": record.phone,
                     "department": record.department,
                     "role": record.role,
+                    "rbac_role_slug": record.rbac_role_slug,
                     "is_authorized": record.is_authorized,
                 },
             },
@@ -1473,14 +1479,20 @@ class AuthorizedUserDetailView(generics.GenericAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        rbac_role_slug = str(request.data.get("rbac_role_slug", record.rbac_role_slug or "")).strip()
         allowed_roles = {
             value for value, label in AuthorizedUser.ALLOWED_ROLES
         }
         if role not in allowed_roles:
-            return Response(
-                {"error": "Invalid role."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            from apps.rbac.models import Role as RbacRole
+            if RbacRole.objects.filter(slug=role, is_active=True).exists():
+                rbac_role_slug = role
+                role = "student"
+            else:
+                return Response(
+                    {"error": "Invalid role."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         if isinstance(is_authorized, str):
             if is_authorized.lower() not in ("true", "false"):
@@ -1528,6 +1540,7 @@ class AuthorizedUserDetailView(generics.GenericAPIView):
         record.phone = phone
         record.department = department
         record.role = role
+        record.rbac_role_slug = rbac_role_slug
         record.is_authorized = is_authorized
 
         try:

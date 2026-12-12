@@ -12,16 +12,22 @@ const EMPTY_FORM = {
   is_active: true,
 };
 
-const CATEGORIES = [
-  'system',
-  'library',
-  'academic',
-  'administrative',
-  'technical',
-  'custom',
+const DEFAULT_ROLE_CATEGORIES = [
+  { slug: 'system', name: 'System' },
+  { slug: 'library', name: 'Library Operations' },
+  { slug: 'academic', name: 'Academic & Research' },
+  { slug: 'administrative', name: 'Administrative' },
+  { slug: 'technical', name: 'Technical & Digital' },
+  { slug: 'custom', name: 'Custom' },
 ];
 
-const RolesTab = ({ roles, onRefresh }) => {
+const RolesTab = ({ roles, categories = [], onRefresh }) => {
+  const roleCategories = useMemo(() => {
+    const active = categories.filter(
+      (c) => c.is_active !== false && (c.scope === 'role' || c.scope === 'both')
+    );
+    return active.length > 0 ? active : DEFAULT_ROLE_CATEGORIES;
+  }, [categories]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [form, setForm] = useState(EMPTY_FORM);
@@ -86,6 +92,8 @@ const RolesTab = ({ roles, onRefresh }) => {
       } else {
         await rbacService.createRole(payload);
         toast.success(`Role "${payload.name}" created.`);
+        setCategoryFilter('all');
+        setSearch('');
       }
       setShowForm(false);
       setForm(EMPTY_FORM);
@@ -147,8 +155,8 @@ const RolesTab = ({ roles, onRefresh }) => {
             style={{ width: '100%', maxWidth: 180 }}
           >
             <option value="all">All Categories</option>
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>{c}</option>
+            {roleCategories.map((c) => (
+              <option key={c.slug} value={c.slug}>{c.name}</option>
             ))}
           </select>
         </div>
@@ -188,8 +196,8 @@ const RolesTab = ({ roles, onRefresh }) => {
                   value={form.category}
                   onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
                 >
-                  {CATEGORIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                  {roleCategories.map((c) => (
+                    <option key={c.slug} value={c.slug}>{c.name}</option>
                   ))}
                 </select>
               </div>

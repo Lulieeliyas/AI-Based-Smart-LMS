@@ -36,7 +36,6 @@ import StudentDashboard from './components/dashboard/StudentDashboard';
 import LibrarianDashboard from './components/dashboard/LibrarianDashboard';
 import AssignedStaffDashboard from './components/dashboard/AssignedStaffDashboard';
 import DigitalOfficerDashboard from "./pages/digital-officer/DigitalOfficerDashboard";
-import ExternalDashboardPage from "./pages/external-dashboard/ExternalDashboardPage";
 
 // Other
 import Recommendations from './components/recommendations/Recommendations';
@@ -92,8 +91,6 @@ function App() {
                             {/* Dashboards */}
                             <Route path="/admin/dashboard" element={<ProtectedRoute allowedRoles={['admin']}><AdminDashboard /></ProtectedRoute>} />
                             <Route path="/librarian/dashboard" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><LibrarianDashboard /></ProtectedRoute>} />
-                            <Route path="/external-dashboard" element={<ProtectedRoute><ExternalDashboardPage /></ProtectedRoute>} />
-                            <Route path="/external-dashboard/:slug" element={<ProtectedRoute><ExternalDashboardPage /></ProtectedRoute>} />
                             <Route path="/assigned-staff/dashboard" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><AssignedStaffDashboard /></ProtectedRoute>} />
                             <Route path="/digital-officer/dashboard" element={<ProtectedRoute allowedRoles={['digital_officer', 'librarian', 'admin']}><DigitalOfficerDashboard /></ProtectedRoute>} />
                             <Route path="/staff/dashboard" element={<ProtectedRoute allowedRoles={['academic_staff', 'admin']}><Dashboard /></ProtectedRoute>} />
@@ -112,7 +109,7 @@ function App() {
                             <Route path="/borrowings/all" element={<ProtectedRoute allowedRoles={['librarian', 'admin']} requiredModule="circulation"><BorrowingRecordsPage /></ProtectedRoute>} />
                             
                             {/* Fines & Payments */}
-                            <Route path="/fines" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'admin', 'librarian']}><FineManagement /></ProtectedRoute>} />
+                            <Route path="/fines" element={<ProtectedRoute allowedRoles={['student', 'academic_staff', 'digital_officer', 'admin', 'librarian']} requiredPermission="fines.view"><FineManagement /></ProtectedRoute>} />
                             <Route path="/payment-result" element={<ProtectedRoute><PaymentResult /></ProtectedRoute>} />
                             
                             {/* Misc */}

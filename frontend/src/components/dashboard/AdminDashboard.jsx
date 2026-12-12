@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import DashboardStats from './DashboardStats';
 import { getSystemStats } from '../../services/adminStatsService';
 import AdminFeatures from '../admin/AdminFeatures';
-import LibrarianRoleManagement from '../admin/LibrarianRoleManagement';
 import SealManagement from '../books/SealManagement';
 import { useAuth } from '../../context/AuthContext'; // ✅ Import AuthContext
 import './AdminDashboard.css';
@@ -145,10 +144,6 @@ const AdminDashboard = () => {
 
       {/* ============ FEATURE PANELS ============ */}
       <AdminFeatures />
-
-      <div className="mt-4">
-        <LibrarianRoleManagement />
-      </div>
 
       <div className="mt-4">
         <SealManagement />

@@ -75,8 +75,9 @@ const FineManagement = () => {
   const [fineStatusFilter, setFineStatusFilter] = useState('all');
   const [showCreateFine, setShowCreateFine] = useState(false);
   const [createFineForm, setCreateFineForm] = useState({
-    user: '', reason: 'damaged', amount: '', description: '', payment_due_date: '',
+    user: '', borrow_record: '', reason: 'damaged', amount: '', description: '', payment_due_date: '',
   });
+  const [chapaCheckout, setChapaCheckout] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -189,18 +190,22 @@ const FineManagement = () => {
 
   const createFine = async (event) => {
     event.preventDefault();
-    if (!createFineForm.user || !createFineForm.amount || !createFineForm.description.trim()) {
-      toast.error('Please fill in user, amount, and description.'); return;
+    if ((!createFineForm.user && !createFineForm.borrow_record) || !createFineForm.amount || !createFineForm.description.trim()) {
+      toast.error('Please fill in member (or borrowing record), amount, and description.'); return;
     }
     setSubmitting(true);
     try {
       const payload = {
-        user: createFineForm.user, reason: createFineForm.reason, amount: createFineForm.amount, description: createFineForm.description.trim(),
+        user: createFineForm.user,
+        reason: createFineForm.reason,
+        amount: createFineForm.amount,
+        description: createFineForm.description.trim(),
       };
+      if (createFineForm.borrow_record) payload.borrow_record = createFineForm.borrow_record;
       if (createFineForm.payment_due_date) payload.payment_due_date = createFineForm.payment_due_date;
       await fineService.createFine(payload);
       toast.success('Fine issued successfully.');
-      setCreateFineForm({ user: '', reason: 'damaged', amount: '', description: '', payment_due_date: '' });
+      setCreateFineForm({ user: '', borrow_record: '', reason: 'damaged', amount: '', description: '', payment_due_date: '' });
       setShowCreateFine(false);
       await loadData();
     } catch (error) {
@@ -272,19 +277,32 @@ const FineManagement = () => {
     } finally { setSubmitting(false); }
   };
 
-  const payFine = async (fine) => {
-    if (!window.confirm(`Continue to pay ${formatMoney(fine.outstanding_balance)}?`)) return;
+  const payFine = async (fine, openDirect = true) => {
+    if (openDirect && !window.confirm(`Continue to pay ${formatMoney(fine.outstanding_balance)} via Chapa?`)) return;
     setSubmitting(true);
     try {
       const response = await fineService.initializePayment({ fine_id: fine.id });
       const data = response?.data ?? response;
       const checkoutUrl = data?.checkout_url || data?.payment?.checkout_url;
+      const txRef = data?.tx_ref || data?.payment?.tx_ref;
       if (!checkoutUrl) {
         toast.error('No payment checkout URL was returned.'); await loadData(); return;
       }
-      window.location.assign(checkoutUrl);
+      if (openDirect) {
+        window.location.assign(checkoutUrl);
+      } else {
+        setChapaCheckout({
+          fineId: fine.id,
+          user: fine.user_username || fine.user,
+          amount: fine.outstanding_balance,
+          tx_ref: txRef,
+          checkout_url: checkoutUrl,
+        });
+        toast.success('Chapa checkout link generated.');
+        await loadData();
+      }
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Could not initialize payment.');
+      toast.error(error.response?.data?.detail || 'Could not initialize Chapa payment.');
     } finally { setSubmitting(false); }
   };
 
@@ -491,13 +509,50 @@ const FineManagement = () => {
 
         {isLibrarian && showCreateFine && (
           <form onSubmit={createFine} className="fm-form mt-3 pt-3 border-top">
-            <div className="fm-field"><label>Member</label><select value={createFineForm.user} onChange={(e) => setCreateFineForm((p) => ({ ...p, user: e.target.value }))} required><option value="">Select member</option>{users.map((u) => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}</select></div>
+            <div className="fm-field">
+              <label>Borrowing Record (Optional — links Lost/Damaged book)</label>
+              <select
+                value={createFineForm.borrow_record}
+                onChange={(e) => {
+                  const brId = e.target.value;
+                  const br = borrowings.find((b) => String(b.id) === brId);
+                  setCreateFineForm((p) => ({
+                    ...p,
+                    borrow_record: brId,
+                    user: br ? String(br.user?.id || br.user || p.user) : p.user,
+                  }));
+                }}
+              >
+                <option value="">None (standalone fine)</option>
+                {borrowings
+                  .filter((b) => ['issued', 'overdue', 'return_requested', 'awaiting_payment'].includes(String(b.status).toLowerCase()))
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>
+                      #{b.id} — {b.book_title || b.book?.title || 'Book'} ({b.user_username || b.user?.username || 'Member'} — {b.status})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="fm-field"><label>Member</label><select value={createFineForm.user} onChange={(e) => setCreateFineForm((p) => ({ ...p, user: e.target.value }))} required={!createFineForm.borrow_record}><option value="">Select member</option>{users.map((u) => <option key={u.id} value={u.id}>{u.username} ({u.role})</option>)}</select></div>
             <div className="fm-field"><label>Reason</label><select value={createFineForm.reason} onChange={(e) => setCreateFineForm((p) => ({ ...p, reason: e.target.value }))}><option value="damaged">Damaged Book</option><option value="lost">Lost Book</option><option value="overdue">Overdue</option><option value="other">Other Penalty</option></select></div>
             <div className="fm-field"><label>Amount (ETB)</label><input type="number" min="0.01" step="0.01" value={createFineForm.amount} onChange={(e) => setCreateFineForm((p) => ({ ...p, amount: e.target.value }))} required /></div>
             <div className="fm-field"><label>Payment Due Date</label><input type="date" value={createFineForm.payment_due_date} onChange={(e) => setCreateFineForm((p) => ({ ...p, payment_due_date: e.target.value }))} /></div>
             <div className="fm-field full-width"><label>Description</label><textarea value={createFineForm.description} onChange={(e) => setCreateFineForm((p) => ({ ...p, description: e.target.value }))} placeholder="Reason and details..." required /></div>
             <div className="fm-field full-width"><button className="fm-button" disabled={submitting}>Create &amp; Notify Member</button></div>
           </form>
+        )}
+
+        {chapaCheckout && (
+          <div className="alert alert-info mt-3 mb-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div className="small">
+              <strong>Chapa Checkout Ready</strong> — Fine #{chapaCheckout.fineId} ({chapaCheckout.user}, {formatMoney(chapaCheckout.amount)}) | Ref: <code>{chapaCheckout.tx_ref}</code>
+            </div>
+            <div className="d-flex gap-2">
+              <a href={chapaCheckout.checkout_url} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-success">Open Chapa Checkout</a>
+              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { navigator.clipboard?.writeText(chapaCheckout.checkout_url); toast.success('Chapa link copied!'); }}>Copy Link</button>
+              <button type="button" className="btn btn-sm btn-link text-muted" onClick={() => setChapaCheckout(null)}>Dismiss</button>
+            </div>
+          </div>
         )}
       </div>
 
@@ -527,6 +582,7 @@ const FineManagement = () => {
                   )}
                   {isLibrarian && isOpen && (
                     <>
+                      <button className="fm-action" style={{ backgroundColor: '#16a34a' }} onClick={() => payFine(fine, false)} disabled={submitting}>Chapa Link</button>
                       <button className="fm-action" onClick={() => recordCashPayment(fine)} disabled={submitting}>Record Cash</button>
                       <button className="fm-action" style={{ backgroundColor: '#6c757d' }} onClick={() => waiveFine(fine)} disabled={submitting}>Waive</button>
                     </>

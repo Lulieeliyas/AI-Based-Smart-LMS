@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
@@ -58,11 +58,24 @@ const WidgetRenderer = ({ widget, preview = false, onRecordChanged }) => {
   });
   const [submitting, setSubmitting] = useState(false);
 
+  // Drawing studio state
+  const canvasRef = useRef(null);
+  const snapshotRef = useRef(null);
+  const startPointRef = useRef({ x: 0, y: 0 });
+  const [drawTool, setDrawTool] = useState('pen');
+  const [drawColor, setDrawColor] = useState('#1d4ed8');
+  const [brushSize, setBrushSize] = useState(4);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [designTitle, setDesignTitle] = useState('');
+
+  // Team chat state
+  const [chatText, setChatText] = useState('');
+
   const loadWidgetData = useCallback(async () => {
     if (preview) return;
 
     if (
-      ['stats_card', 'chart', 'data_table', 'approvals_widget', 'tasks_widget'].includes(type) &&
+      ['stats_card', 'chart', 'data_table', 'approvals_widget', 'tasks_widget', 'team_chat'].includes(type) &&
       (cfg.source === 'workspace' || !cfg.source)
     ) {
       if (!hasPermission(`${moduleKey}.view`)) return;
@@ -792,7 +805,356 @@ const WidgetRenderer = ({ widget, preview = false, onRecordChanged }) => {
     );
   }
 
-  // 10. Recent Activities / Default fallback
+  // 10. Interactive Design & Drawing Studio
+  if (type === 'drawing_canvas') {
+    const getPos = (e) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return { x: 0, y: 0 };
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height,
+      };
+    };
+
+    const startDraw = (e) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const pos = getPos(e);
+      startPointRef.current = pos;
+      snapshotRef.current = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      setIsDrawing(true);
+      if (drawTool === 'pen' || drawTool === 'eraser') {
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+      }
+    };
+
+    const moveDraw = (e) => {
+      if (!isDrawing) return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const pos = getPos(e);
+      ctx.lineWidth = brushSize;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = drawTool === 'eraser' ? '#ffffff' : drawColor;
+
+      if (drawTool === 'pen' || drawTool === 'eraser') {
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+      } else if (snapshotRef.current) {
+        ctx.putImageData(snapshotRef.current, 0, 0);
+        const start = startPointRef.current;
+        ctx.beginPath();
+        if (drawTool === 'line') {
+          ctx.moveTo(start.x, start.y);
+          ctx.lineTo(pos.x, pos.y);
+        } else if (drawTool === 'rect') {
+          ctx.rect(start.x, start.y, pos.x - start.x, pos.y - start.y);
+        } else if (drawTool === 'circle') {
+          const radius = Math.hypot(pos.x - start.x, pos.y - start.y);
+          ctx.arc(start.x, start.y, radius, 0, Math.PI * 2);
+        }
+        ctx.stroke();
+      }
+    };
+
+    const endDraw = () => {
+      if (!isDrawing) return;
+      setIsDrawing(false);
+    };
+
+    const clearCanvas = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    };
+
+    const downloadPng = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const link = document.createElement('a');
+      link.download = `${(designTitle || 'design').replace(/\s+/g, '-').toLowerCase()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    };
+
+    const saveToWorkspace = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      if (preview) {
+        toast.info('Preview mode: saving is disabled.');
+        return;
+      }
+      canvas.toBlob(async (blob) => {
+        if (!blob) return;
+        setSubmitting(true);
+        try {
+          const fd = new FormData();
+          fd.append('module_key', moduleKey);
+          fd.append('record_type', cfg.record_type || 'design');
+          fd.append('title', designTitle.trim() || `Design Sketch ${new Date().toLocaleTimeString()}`);
+          fd.append('description', `Created in ${widget.title}`);
+          fd.append('category', 'graphic_design');
+          fd.append('file', new File([blob], 'design-sketch.png', { type: 'image/png' }));
+          await rbacService.createWorkspaceRecord(fd);
+          toast.success('Design saved to workspace records!');
+          setDesignTitle('');
+          onRecordChanged?.();
+        } catch (err) {
+          toast.error(err.response?.data?.detail || 'Permission denied or failed to save design.');
+        } finally {
+          setSubmitting(false);
+        }
+      }, 'image/png');
+    };
+
+    return (
+      <div className="card shadow-sm h-100">
+        <div className="card-body">
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h6 className="fw-bold mb-0">
+              <i className="bi bi-brush me-2 text-primary" />
+              {widget.title}
+            </h6>
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <div className="btn-group btn-group-sm" role="group" aria-label="Drawing tools">
+                {[
+                  ['pen', 'bi-pencil', 'Brush'],
+                  ['line', 'bi-slash-lg', 'Line'],
+                  ['rect', 'bi-square', 'Rectangle'],
+                  ['circle', 'bi-circle', 'Circle'],
+                  ['eraser', 'bi-eraser', 'Eraser'],
+                ].map(([toolKey, icon, label]) => (
+                  <button
+                    key={toolKey}
+                    type="button"
+                    className={`btn ${drawTool === toolKey ? 'btn-primary' : 'btn-outline-secondary'}`}
+                    onClick={() => setDrawTool(toolKey)}
+                    title={label}
+                  >
+                    <i className={`bi ${icon}`} />
+                  </button>
+                ))}
+              </div>
+              <input
+                type="color"
+                className="form-control form-control-color form-control-sm"
+                value={drawColor}
+                onChange={(e) => setDrawColor(e.target.value)}
+                title="Pick color"
+              />
+              <input
+                type="range"
+                min="1"
+                max="24"
+                value={brushSize}
+                onChange={(e) => setBrushSize(Number(e.target.value))}
+                style={{ width: 80 }}
+                title={`Size: ${brushSize}px`}
+              />
+              <button type="button" className="btn btn-sm btn-outline-danger" onClick={clearCanvas}>
+                Clear
+              </button>
+              <button type="button" className="btn btn-sm btn-outline-primary" onClick={downloadPng}>
+                <i className="bi bi-download me-1" /> PNG
+              </button>
+            </div>
+          </div>
+
+          <div className="border rounded bg-white overflow-hidden mb-3">
+            <canvas
+              ref={canvasRef}
+              width={900}
+              height={360}
+              onMouseDown={startDraw}
+              onMouseMove={moveDraw}
+              onMouseUp={endDraw}
+              onMouseLeave={endDraw}
+              onTouchStart={startDraw}
+              onTouchMove={moveDraw}
+              onTouchEnd={endDraw}
+              style={{
+                width: '100%',
+                height: 'auto',
+                display: 'block',
+                cursor: 'crosshair',
+                touchAction: 'none',
+                background: '#ffffff',
+              }}
+            />
+          </div>
+
+          {(hasPermission(`${moduleKey}.create`) || hasPermission('workspace.create')) && (
+            <div className="d-flex flex-wrap gap-2">
+              <input
+                type="text"
+                className="form-control form-control-sm"
+                style={{ maxWidth: 280 }}
+                placeholder="Design title (e.g. Library Poster v1)"
+                value={designTitle}
+                onChange={(e) => setDesignTitle(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-success btn-sm"
+                disabled={submitting}
+                onClick={saveToWorkspace}
+              >
+                <i className="bi bi-cloud-arrow-up me-1" />
+                {submitting ? 'Saving...' : 'Save Design to Workspace'}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 11. Team Chat & Collaboration
+  if (type === 'team_chat') {
+    const chatMessages = records
+      .filter((r) => !cfg.record_type || r.record_type === cfg.record_type || r.record_type === 'chat_message')
+      .slice(0, cfg.limit || 20);
+    const canPost = hasPermission(`${moduleKey}.create`) || hasPermission('workspace.create');
+
+    const handleSendChat = async (e) => {
+      e.preventDefault();
+      if (!chatText.trim()) return;
+      if (preview) {
+        toast.info('Preview mode: chat posting is disabled.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await rbacService.createWorkspaceRecord({
+          module_key: moduleKey,
+          record_type: 'chat_message',
+          title: chatText.trim().slice(0, 80),
+          description: chatText.trim(),
+          category: 'chat',
+        });
+        setChatText('');
+        await loadWidgetData();
+      } catch (err) {
+        toast.error(err.response?.data?.detail || 'Unable to post message.');
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    return (
+      <div className="card shadow-sm h-100">
+        <div className="card-body d-flex flex-column">
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h6 className="fw-bold mb-0">
+              <i className="bi bi-chat-dots me-2 text-primary" />
+              {widget.title}
+            </h6>
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={loadWidgetData}>
+              <i className="bi bi-arrow-clockwise" />
+            </button>
+          </div>
+
+          <div
+            className="border rounded p-2 mb-3 flex-grow-1"
+            style={{ maxHeight: 240, overflowY: 'auto', backgroundColor: 'var(--surface-2, #f8fafc)' }}
+          >
+            {chatMessages.length === 0 ? (
+              <div className="text-muted small text-center py-4">
+                No messages yet. Start the team conversation below!
+              </div>
+            ) : (
+              chatMessages.map((msg) => (
+                <div key={msg.id} className="mb-2 p-2 rounded bg-body border">
+                  <div className="d-flex justify-content-between small">
+                    <strong>{msg.created_by_name || 'Team Member'}</strong>
+                    <span className="text-muted">{formatRelativeTime(msg.created_at)}</span>
+                  </div>
+                  <div className="small mt-1">{msg.description || msg.title}</div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {canPost && (
+            <form onSubmit={handleSendChat} className="d-flex gap-2">
+              <input
+                type="text"
+                className="form-control form-control-sm"
+                placeholder="Write a message or paste a design/tool link..."
+                value={chatText}
+                onChange={(e) => setChatText(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
+                <i className="bi bi-send" />
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 12. Platform & Tool Connections
+  if (type === 'platform_links') {
+    const platforms = Array.isArray(cfg.platforms) && cfg.platforms.length > 0
+      ? cfg.platforms
+      : [
+          { name: 'Canva', url: 'https://www.canva.com', icon: 'bi-palette' },
+          { name: 'Figma', url: 'https://www.figma.com', icon: 'bi-vector-pen' },
+          { name: 'Adobe Express', url: 'https://express.adobe.com', icon: 'bi-brush' },
+          { name: 'Google Drive', url: 'https://drive.google.com', icon: 'bi-cloud' },
+        ];
+
+    return (
+      <div className="card shadow-sm h-100">
+        <div className="card-body">
+          <h6 className="fw-bold mb-3">
+            <i className="bi bi-plug me-2 text-primary" />
+            {widget.title}
+          </h6>
+          <div className="row g-2">
+            {platforms.map((p) => {
+              const isExternal = /^https?:\/\//i.test(p.url || '');
+              return (
+                <div key={`${p.name}-${p.url}`} className="col-6 col-md-4">
+                  {isExternal ? (
+                    <a
+                      href={p.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-outline-primary btn-sm w-100 d-flex align-items-center justify-content-center gap-2 py-2"
+                    >
+                      <i className={`bi ${p.icon || 'bi-box-arrow-up-right'}`} />
+                      <span>{p.name}</span>
+                    </a>
+                  ) : (
+                    <Link
+                      to={p.url || '/workspace'}
+                      className="btn btn-outline-primary btn-sm w-100 d-flex align-items-center justify-content-center gap-2 py-2"
+                    >
+                      <i className={`bi ${p.icon || 'bi-grid'}`} />
+                      <span>{p.name}</span>
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 13. Recent Activities / Default fallback
   return (
     <div className="card shadow-sm h-100">
       <div className="card-body">

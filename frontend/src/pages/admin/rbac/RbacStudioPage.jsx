@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { useRbac } from '../../../context/RbacContext';
 import rbacService from '../../../services/rbacService';
 import RolesTab from './RolesTab';
+import CategoriesTab from './CategoriesTab';
 import PermissionsTab from './PermissionsTab';
 import ModulesTab from './ModulesTab';
 import DashboardBuilderTab from './DashboardBuilderTab';
@@ -13,6 +14,7 @@ import UserRolesTab from './UserRolesTab';
 
 const TABS = [
   { key: 'roles', label: 'Role Management', icon: 'bi-person-badge' },
+  { key: 'categories', label: 'Categories', icon: 'bi-tags' },
   { key: 'permissions', label: 'Permission Management', icon: 'bi-key' },
   { key: 'modules', label: 'Module & Feature Management', icon: 'bi-grid-3x3-gap' },
   { key: 'dashboards', label: 'Dashboard Builder', icon: 'bi-layout-wtf' },
@@ -34,6 +36,7 @@ const RbacStudioPage = () => {
   const [loading, setLoading] = useState(true);
 
   const [roles, setRoles] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [modules, setModules] = useState([]);
   const [permissions, setPermissions] = useState([]);
   const [permissionGroups, setPermissionGroups] = useState([]);
@@ -48,6 +51,7 @@ const RbacStudioPage = () => {
     try {
       const results = await Promise.allSettled([
         rbacService.listRoles(),
+        rbacService.listCategories(),
         rbacService.getRegistry(),
         rbacService.listPermissions(),
         rbacService.listPermissionGroups(),
@@ -58,6 +62,7 @@ const RbacStudioPage = () => {
 
       const [
         rolesRes,
+        catsRes,
         regRes,
         permsRes,
         groupsRes,
@@ -67,6 +72,7 @@ const RbacStudioPage = () => {
       ] = results;
 
       if (rolesRes.status === 'fulfilled') setRoles(unwrap(rolesRes.value));
+      if (catsRes.status === 'fulfilled') setCategories(unwrap(catsRes.value));
       if (regRes.status === 'fulfilled') {
         setModules(regRes.value.data?.modules || []);
         setWidgetLibrary(regRes.value.data?.widgets || []);
@@ -148,7 +154,12 @@ const RbacStudioPage = () => {
         </div>
       ) : (
         <>
-          {activeTab === 'roles' && <RolesTab roles={roles} onRefresh={handleRefresh} />}
+          {activeTab === 'roles' && (
+            <RolesTab roles={roles} categories={categories} onRefresh={handleRefresh} />
+          )}
+          {activeTab === 'categories' && (
+            <CategoriesTab categories={categories} onRefresh={handleRefresh} />
+          )}
           {activeTab === 'permissions' && (
             <PermissionsTab
               roles={roles}
@@ -158,7 +169,9 @@ const RbacStudioPage = () => {
               onRefresh={handleRefresh}
             />
           )}
-          {activeTab === 'modules' && <ModulesTab modules={modules} onRefresh={handleRefresh} />}
+          {activeTab === 'modules' && (
+            <ModulesTab modules={modules} categories={categories} onRefresh={handleRefresh} />
+          )}
           {activeTab === 'dashboards' && (
             <DashboardBuilderTab
               dashboards={dashboards}

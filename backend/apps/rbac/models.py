@@ -14,6 +14,37 @@ def _unique_slug(model_cls, value, instance_pk=None, max_length=120, fallback='i
     return candidate
 
 
+class RbacCategory(models.Model):
+    SCOPE_CHOICES = (
+        ('role', 'Role Category'),
+        ('module', 'Module Category'),
+        ('both', 'Both Roles & Modules'),
+    )
+
+    name = models.CharField(max_length=80)
+    slug = models.SlugField(max_length=100, unique=True, blank=True)
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default='both')
+    description = models.TextField(blank=True)
+    color = models.CharField(max_length=30, default='secondary')
+    is_system = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-is_system', 'name']
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = _unique_slug(
+                RbacCategory, self.name, self.pk, max_length=100, fallback='category'
+            )
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'{self.name} ({self.scope})'
+
+
 class Role(models.Model):
     CATEGORY_CHOICES = (
         ('system', 'System'),
@@ -27,7 +58,7 @@ class Role(models.Model):
     name = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=120, unique=True, blank=True)
     description = models.TextField(blank=True)
-    category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='custom')
+    category = models.CharField(max_length=60, default='custom')
     responsibilities = models.JSONField(default=list, blank=True)
     access_level = models.PositiveIntegerField(default=10)
     is_system = models.BooleanField(default=False)
@@ -68,7 +99,7 @@ class Module(models.Model):
     key = models.SlugField(max_length=80, unique=True)
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True)
-    category = models.CharField(max_length=40, choices=CATEGORY_CHOICES, default='operations')
+    category = models.CharField(max_length=60, default='operations')
     icon = models.CharField(max_length=60, default='bi-grid')
     route_prefix = models.CharField(max_length=120, blank=True, default='')
     is_active = models.BooleanField(default=True)
@@ -284,6 +315,9 @@ class DashboardWidget(models.Model):
         ('approvals_widget', 'Approvals & Verification Widget'),
         ('navigation_widget', 'Quick Navigation Widget'),
         ('custom_banner', 'Welcome / Info Banner'),
+        ('drawing_canvas', 'Design & Drawing Studio'),
+        ('team_chat', 'Team Chat & Collaboration'),
+        ('platform_links', 'Platform & Tool Connections'),
     )
 
     dashboard = models.ForeignKey(

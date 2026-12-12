@@ -21,6 +21,7 @@ from .models import (
     PageComponent,
     Permission,
     PermissionGroup,
+    RbacCategory,
     Role,
     RolePermission,
     UserRole,
@@ -35,6 +36,7 @@ from .serializers import (
     NavigationItemSerializer,
     PermissionGroupSerializer,
     PermissionSerializer,
+    RbacCategorySerializer,
     RoleSerializer,
     WorkspaceRecordSerializer,
 )
@@ -56,9 +58,60 @@ from .services import (
 User = get_user_model()
 
 
+class RbacCategoryViewSet(viewsets.ModelViewSet):
+    serializer_class = RbacCategorySerializer
+    permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
+
+    def get_queryset(self):
+        ensure_rbac_seeded()
+        qs = RbacCategory.objects.all()
+        scope = self.request.query_params.get('scope')
+        if scope in ('role', 'module'):
+            qs = qs.filter(Q(scope=scope) | Q(scope='both'))
+        return qs
+
+    def perform_create(self, serializer):
+        category = serializer.save()
+        log_rbac_audit(
+            self.request.user,
+            'RBAC_CATEGORY_CREATED',
+            f'Category:{category.slug}',
+            {'name': category.name, 'scope': category.scope},
+            request=self.request,
+        )
+
+    def perform_update(self, serializer):
+        category = serializer.save()
+        log_rbac_audit(
+            self.request.user,
+            'RBAC_CATEGORY_UPDATED',
+            f'Category:{category.slug}',
+            {'name': category.name, 'scope': category.scope, 'is_active': category.is_active},
+            request=self.request,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        category = self.get_object()
+        if category.is_system:
+            return Response(
+                {'detail': 'Built-in system categories cannot be deleted. You can deactivate them instead.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        log_rbac_audit(
+            request.user,
+            'RBAC_CATEGORY_DELETED',
+            f'Category:{category.slug}',
+            {'name': category.name},
+            request=request,
+        )
+        return super().destroy(request, *args, **kwargs)
+
+
 class RoleViewSet(viewsets.ModelViewSet):
     serializer_class = RoleSerializer
     permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
 
     def get_queryset(self):
         ensure_rbac_seeded()
@@ -229,6 +282,7 @@ class RoleViewSet(viewsets.ModelViewSet):
 class ModuleViewSet(viewsets.ModelViewSet):
     serializer_class = ModuleSerializer
     permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
 
     def get_queryset(self):
         ensure_rbac_seeded()
@@ -264,6 +318,7 @@ class ModuleViewSet(viewsets.ModelViewSet):
 class PermissionViewSet(viewsets.ModelViewSet):
     serializer_class = PermissionSerializer
     permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
 
     def get_queryset(self):
         ensure_rbac_seeded()
@@ -290,6 +345,7 @@ class PermissionViewSet(viewsets.ModelViewSet):
 class PermissionGroupViewSet(viewsets.ModelViewSet):
     serializer_class = PermissionGroupSerializer
     permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
 
     def get_queryset(self):
         ensure_rbac_seeded()
@@ -337,6 +393,7 @@ class PermissionGroupViewSet(viewsets.ModelViewSet):
 class DashboardConfigViewSet(viewsets.ModelViewSet):
     serializer_class = DashboardConfigSerializer
     permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
 
     def get_queryset(self):
         ensure_rbac_seeded()
@@ -514,6 +571,7 @@ class DashboardConfigViewSet(viewsets.ModelViewSet):
 class DashboardPageViewSet(viewsets.ModelViewSet):
     serializer_class = DashboardPageSerializer
     permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
 
     def get_queryset(self):
         ensure_rbac_seeded()
@@ -642,6 +700,7 @@ class DashboardPageViewSet(viewsets.ModelViewSet):
 class NavigationItemViewSet(viewsets.ModelViewSet):
     serializer_class = NavigationItemSerializer
     permission_classes = [IsAuthenticated, IsRbacAdmin]
+    pagination_class = None
 
     def get_queryset(self):
         ensure_rbac_seeded()
@@ -867,6 +926,7 @@ class RuntimePageDetailView(APIView):
             is_active=True,
         )
         roles = get_user_active_roles(request.user)
+        role_ids = {r.id for r in roles}
         is_admin = any(r.slug == 'admin' for r in roles) or getattr(request.user, 'is_superuser', False)
         perm_map = get_user_permission_map(request.user)
         is_preview = str(request.query_params.get('preview', '')).lower() in ('1', 'true')
@@ -874,6 +934,8 @@ class RuntimePageDetailView(APIView):
         if not is_admin:
             if not page.is_published:
                 raise PermissionDenied('This page is not published.')
+            if page.dashboard_id and page.dashboard.role_id and page.dashboard.role_id not in role_ids:
+                raise PermissionDenied('You do not have access to this page.')
             req_codes = [p.code for p in page.required_permissions.all()]
             if req_codes and not any(c in perm_map for c in req_codes):
                 raise PermissionDenied('You do not have permission to view this page.')

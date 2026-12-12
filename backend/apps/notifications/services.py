@@ -1,4 +1,7 @@
+import logging
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
@@ -6,6 +9,50 @@ from apps.borrowing.models import BorrowRecord
 
 from .models import Notification
 from .realtime import publish_notifications_created
+
+logger = logging.getLogger(__name__)
+
+
+def send_email_and_sms_alert(user, subject, message, email_override="", phone_override=""):
+    """Best-effort email and SMS delivery for due-date and overdue alerts."""
+    recipient_email = (email_override or getattr(user, "email", "") or "").strip()
+    if recipient_email:
+        try:
+            send_mail(
+                subject=subject,
+                message=message,
+                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "noreply@library.local"),
+                recipient_list=[recipient_email],
+                fail_silently=True,
+            )
+        except Exception:
+            logger.exception("Failed to send alert email to %s", recipient_email)
+
+    recipient_phone = (phone_override or getattr(user, "phone", "") or "").strip()
+    if recipient_phone:
+        try:
+            twilio_sid = getattr(settings, "TWILIO_ACCOUNT_SID", "")
+            twilio_token = getattr(settings, "TWILIO_AUTH_TOKEN", "")
+            twilio_from = getattr(settings, "TWILIO_PHONE_NUMBER", "")
+            at_api_key = getattr(settings, "AT_API_KEY", "")
+            if twilio_sid and twilio_token and twilio_from:
+                from twilio.rest import Client as TwilioClient
+                TwilioClient(twilio_sid, twilio_token).messages.create(
+                    body=message,
+                    from_=twilio_from,
+                    to=recipient_phone,
+                )
+            elif at_api_key:
+                import africastalking
+                africastalking.initialize(
+                    getattr(settings, "AT_USERNAME", "sandbox"),
+                    at_api_key,
+                )
+                africastalking.SMS.send(message, [recipient_phone])
+            else:
+                logger.info("SMS alert queued (provider not configured) for %s: %s", recipient_phone, subject)
+        except Exception:
+            logger.exception("Failed to send SMS alert to %s", recipient_phone)
 
 
 def _bulk_create_and_broadcast(notifications):
@@ -62,43 +109,67 @@ class NotificationService:
 
     @staticmethod
     def send_borrow_due_reminders():
-        """Send reminders for books due soon (3 days)."""
-        from datetime import date, timedelta
+        """Send email, SMS, and in-app reminders for books due in 1 day, due today, or due in 3 days."""
+        from datetime import timedelta
 
-        due_date = date.today() + timedelta(days=3)
-        upcoming_due_borrowings = BorrowRecord.objects.filter(
-            due_date=due_date,
-            status='issued',
-        ).select_related('user', 'book')
+        today = timezone.localdate()
+        target_dates = [
+            (today + timedelta(days=1), "1 day left", "Book Due Tomorrow"),
+            (today, "due today", "Book Due Today"),
+            (today + timedelta(days=3), "3 days left", "Book Due Soon"),
+        ]
 
         notifications = []
-        for borrow in upcoming_due_borrowings:
-            message = (
-                f"Your borrowed book '{borrow.book.title}' "
-                f"is due on {borrow.due_date}. Please return it on time."
-            )
-            notifications.append(
-                Notification(
+        for target_date, label, title in target_dates:
+            upcoming = BorrowRecord.objects.filter(
+                due_date=target_date,
+                status__in=[BorrowRecord.Status.ISSUED, BorrowRecord.Status.OVERDUE],
+            ).select_related("user", "book")
+
+            for borrow in upcoming:
+                already_sent = Notification.objects.filter(
                     user=borrow.user,
-                    type='borrow_due',
-                    title='Book Due Soon',
+                    type="borrow_due",
+                    created_at__date=today,
+                    data__borrow_id=borrow.id,
+                ).exists()
+                if already_sent:
+                    continue
+
+                message = (
+                    f"Reminder ({label}): Your borrowed book '{borrow.book.title}' "
+                    f"is due on {borrow.due_date}. Please return it on time to avoid overdue fines."
+                )
+                send_email_and_sms_alert(
+                    borrow.user,
+                    subject=f"{title}: {borrow.book.title}",
                     message=message,
-                    link=f'/borrowings?borrow_id={borrow.id}',
-                    priority='high',
-                    data={
-                        'borrow_id': borrow.id,
-                        'book_id': borrow.book.id,
-                        'due_date': str(borrow.due_date),
-                        'i18n': {
-                            'key': 'borrow_due',
-                            'params': {
-                                'title': borrow.book.title,
-                                'due_date': str(borrow.due_date),
+                    email_override=getattr(borrow, "borrower_email", ""),
+                    phone_override=getattr(borrow, "borrower_phone", ""),
+                )
+                notifications.append(
+                    Notification(
+                        user=borrow.user,
+                        type="borrow_due",
+                        title=title,
+                        message=message,
+                        link=f"/borrowings?borrow_id={borrow.id}",
+                        priority="high",
+                        data={
+                            "borrow_id": borrow.id,
+                            "book_id": borrow.book.id,
+                            "due_date": str(borrow.due_date),
+                            "reminder_stage": label,
+                            "i18n": {
+                                "key": "borrow_due",
+                                "params": {
+                                    "title": borrow.book.title,
+                                    "due_date": str(borrow.due_date),
+                                },
                             },
                         },
-                    },
+                    )
                 )
-            )
 
         return _bulk_create_and_broadcast(notifications)
 

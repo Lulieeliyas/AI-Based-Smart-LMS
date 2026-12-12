@@ -1,7 +1,7 @@
 
 from datetime import date
 from rest_framework import serializers
-from .models import BorrowRecord
+from .models import BorrowRecord, BookWaitlist
 from apps.books.models import Book
 from apps.books.serializers import BookSerializer
 
@@ -67,6 +67,14 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
             "damage_fine",
             "return_confirmed_by",
             "return_confirmed_by_name",
+            "borrow_mode",
+            "borrower_full_name",
+            "borrower_id_number",
+            "borrower_email",
+            "borrower_phone",
+            "book_code",
+            "selfie_photo",
+            "id_photo",
         )
 
         read_only_fields = (
@@ -90,6 +98,7 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
             "damage_fine",
             "return_confirmed_by",
             "return_confirmed_by_name",
+            "borrow_mode",
         )
 
     def get_book_details(self, obj):
@@ -138,3 +147,25 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
         if obj.status == BorrowRecord.Status.ISSUED and obj.due_date and obj.due_date < date.today():
             return True
         return False
+
+
+class BookWaitlistSerializer(serializers.ModelSerializer):
+    book_title = serializers.CharField(source="book.title", read_only=True)
+    username = serializers.CharField(source="user.username", read_only=True)
+
+    class Meta:
+        model = BookWaitlist
+        fields = (
+            "id",
+            "user",
+            "username",
+            "book",
+            "book_title",
+            "borrower_full_name",
+            "borrower_id_number",
+            "borrower_email",
+            "borrower_phone",
+            "status",
+            "created_at",
+            "fulfilled_at",
+        )

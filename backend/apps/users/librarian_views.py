@@ -7,7 +7,6 @@ from rest_framework.views import APIView
 from .models import (
     LIBRARIAN_RESPONSIBILITY_CHOICES,
     VALID_LIBRARIAN_RESPONSIBILITIES,
-    ExternalDashboardMember,
     LibrarianAssignment,
     LibrarianRole,
 )
@@ -212,10 +211,6 @@ class MyLibrarianPermissionsView(APIView):
             return Response({
                 "is_admin": True,
                 "has_assignment": False,
-                "has_external_dashboard": False,
-                "restrict_main_librarian": False,
-                "default_external_dashboard": None,
-                "external_dashboards": [],
                 "role_name": "Administrator",
                 "responsibilities": all_keys,
                 "available_responsibilities": [
@@ -223,49 +218,14 @@ class MyLibrarianPermissionsView(APIView):
                 ],
             })
 
-        memberships = list(
-            ExternalDashboardMember.objects.select_related("dashboard", "role")
-            .filter(user=user)
-            .order_by("-is_default_dashboard", "-is_manager", "dashboard__name")
-        )
-        external_dashboards = [
-            {
-                "id": m.dashboard_id,
-                "name": m.dashboard.name,
-                "slug": m.dashboard.slug,
-                "external_url": m.dashboard.get_external_url(),
-                "is_manager": m.is_manager,
-                "is_default_dashboard": m.is_default_dashboard,
-                "work_status": m.work_status,
-                "is_currently_working": m.is_currently_working(),
-                "block_reason": m.get_block_reason(),
-                "effective_modules": m.get_effective_modules(),
-                "restrict_main_librarian": m.restrict_main_librarian,
-            }
-            for m in memberships
-        ]
-        default_ext = next(
-            (d for d in external_dashboards if d["is_default_dashboard"] and d["is_currently_working"]),
-            None,
-        ) or next((d for d in external_dashboards if d["is_default_dashboard"]), None) or (
-            external_dashboards[0] if external_dashboards else None
-        )
-        restrict_main = any(m.restrict_main_librarian for m in memberships) or (
-            bool(memberships) and not any(m.is_currently_working() for m in memberships)
-        )
-
-        if user_role != "librarian" and not memberships:
+        if user_role != "librarian":
             return Response({"detail": "Librarian access required."}, status=status.HTTP_403_FORBIDDEN)
 
         assignment = LibrarianAssignment.objects.select_related("role").filter(user=user).first()
-        if not assignment and not memberships:
+        if not assignment:
             return Response({
                 "is_admin": False,
                 "has_assignment": False,
-                "has_external_dashboard": False,
-                "restrict_main_librarian": False,
-                "default_external_dashboard": None,
-                "external_dashboards": [],
                 "role_name": "General Librarian",
                 "responsibilities": all_keys,
                 "available_responsibilities": [
@@ -276,24 +236,15 @@ class MyLibrarianPermissionsView(APIView):
         combined_resps = set()
         if assignment and assignment.is_active:
             combined_resps.update(assignment.get_effective_responsibilities())
-        for m in memberships:
-            if m.is_currently_working():
-                combined_resps.update(m.get_effective_modules())
 
         role_name = (
-            default_ext["name"]
-            if default_ext
-            else (assignment.role.name if assignment and assignment.role else "Custom Assigned Librarian")
+            assignment.role.name if assignment and assignment.role else "Custom Assigned Librarian"
         )
 
         return Response({
             "is_admin": False,
-            "has_assignment": bool(assignment or memberships),
-            "has_external_dashboard": bool(external_dashboards),
-            "restrict_main_librarian": restrict_main,
-            "default_external_dashboard": default_ext,
-            "external_dashboards": external_dashboards,
-            "is_active": assignment.is_active if assignment else any(m.is_currently_working() for m in memberships),
+            "has_assignment": True,
+            "is_active": assignment.is_active,
             "role_name": role_name,
             "responsibilities": sorted(combined_resps),
             "available_responsibilities": [

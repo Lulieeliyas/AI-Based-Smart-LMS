@@ -79,6 +79,8 @@ export default function LibrarianDashboard() {
   const [readingBook, setReadingBook] = useState(null);
   const [inspectingRecord, setInspectingRecord] = useState(null);
   const [fines, setFines] = useState([]);
+  const [finePayments, setFinePayments] = useState([]);
+  const [chapaCheckoutInfo, setChapaCheckoutInfo] = useState(null);
   const [aiQuery, setAiQuery] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResponse, setAiResponse] = useState(null);
@@ -90,14 +92,8 @@ export default function LibrarianDashboard() {
         if (!mounted) return;
         const data = res.data || {};
         setPermissions(data);
-        if (!data.is_admin) {
-          if (data.has_external_dashboard && data.restrict_main_librarian) {
-            navigate(data.default_external_dashboard?.external_url || '/external-dashboard', {
-              replace: true,
-            });
-          } else if (data.has_assignment && !data.has_external_dashboard) {
-            navigate('/external-dashboard', { replace: true });
-          }
+        if (!data.is_admin && data.has_assignment) {
+          navigate('/assigned-staff/dashboard', { replace: true });
         }
       })
       .catch(() => {});
@@ -129,6 +125,7 @@ export default function LibrarianDashboard() {
       borrowingService.getPendingRequests(),
       borrowingService.getReturnRequests(),
       fineService.getFines(),
+      fineService.getPaymentHistory(),
     ]);
 
     const failures = [];
@@ -165,6 +162,10 @@ export default function LibrarianDashboard() {
 
     if (results[7]?.status === 'fulfilled') {
       setFines(unwrap(results[7].value));
+    }
+
+    if (results[8]?.status === 'fulfilled') {
+      setFinePayments(unwrap(results[8].value));
     }
 
     if (failures.length) {
@@ -331,6 +332,90 @@ export default function LibrarianDashboard() {
       record.id,
       () => borrowingService.verifyFinePayment(record.id, reference),
       'Payment verified successfully.'
+    );
+  };
+
+  const handleMarkLost = (record) => {
+    const amountInput = window.prompt(
+      `Mark "${getBookTitle(record)}" as LOST for ${getMemberName(record)}.\nEnter replacement fine amount (ETB):`,
+      '500'
+    );
+    if (amountInput === null) return;
+    const numeric = Number(amountInput);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      toast.error('Please enter a valid positive replacement fine amount.');
+      return;
+    }
+    runAction(
+      `lost-${record.id}`,
+      () =>
+        borrowingService.inspectReturn(record.id, {
+          damage_status: 'lost',
+          damage_fine: String(numeric),
+          damage_notes: 'Marked lost by librarian from dashboard.',
+        }),
+      'Book marked as lost and replacement fine issued.'
+    );
+  };
+
+  const handleInitChapa = async (fine) => {
+    setBusyId(`chapa-${fine.id}`);
+    try {
+      const res = await fineService.initializePayment({ fine_id: fine.id });
+      const data = res?.data ?? res;
+      const checkoutUrl = data?.checkout_url || data?.payment?.checkout_url;
+      const txRef = data?.tx_ref || data?.payment?.tx_ref;
+      if (!checkoutUrl) {
+        toast.error('Chapa did not return a checkout URL.');
+        return;
+      }
+      setChapaCheckoutInfo({
+        fineId: fine.id,
+        user: fine.user_username || `User #${fine.user}`,
+        amount: fine.outstanding_balance,
+        tx_ref: txRef,
+        checkout_url: checkoutUrl,
+      });
+      toast.success('Chapa checkout link ready.');
+      await loadDashboard(true);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to initialize Chapa payment.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleVerifyChapaPayment = (payment) => {
+    runAction(
+      `verify-chapa-${payment.id}`,
+      () => fineService.verifyPayment({ tx_ref: payment.tx_ref }),
+      'Chapa payment verified successfully.'
+    );
+  };
+
+  const handleRecordCashFine = (fine) => {
+    const amountInput = window.prompt(
+      `Record cash payment for Fine #${fine.id} (Outstanding: ${formatMoney(fine.outstanding_balance)}):`,
+      String(fine.outstanding_balance)
+    );
+    if (amountInput === null) return;
+    runAction(
+      `cash-${fine.id}`,
+      () => fineService.recordManualPayment(fine.id, { amount: amountInput.trim() }),
+      `Payment recorded for Fine #${fine.id}.`
+    );
+  };
+
+  const handleWaiveFine = (fine) => {
+    const note = window.prompt(
+      `Reason for waiving Fine #${fine.id} (${formatMoney(fine.outstanding_balance)}):`,
+      'Waived by librarian'
+    );
+    if (note === null) return;
+    runAction(
+      `waive-${fine.id}`,
+      () => fineService.waiveFine(fine.id, { note: note.trim() || 'Waived by librarian' }),
+      `Fine #${fine.id} waived.`
     );
   };
 
@@ -849,8 +934,10 @@ export default function LibrarianDashboard() {
                   </div>
                   <div className="d-flex align-items-center gap-2">
                     <div className="lib-overdue-date text-end">
-                      <small>Due date</small>
-                      <b className="text-danger">{formatDate(item.due_date)}</b>
+                      <small>Due {formatDate(item.due_date)}</small>
+                      <b className="text-danger">
+                        {Number(item.fine) > 0 ? formatMoney(item.fine) : 'Overdue'}
+                      </b>
                     </div>
                     <button
                       type="button"
@@ -859,6 +946,15 @@ export default function LibrarianDashboard() {
                       title="Read book"
                     >
                       <i className="bi bi-book-half"></i>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-warning py-0 px-2"
+                      onClick={() => handleMarkLost(item)}
+                      disabled={busyId === `lost-${item.id}`}
+                      title="Mark book lost and issue replacement fine"
+                    >
+                      Lost
                     </button>
                     <button
                       type="button"
@@ -917,16 +1013,21 @@ export default function LibrarianDashboard() {
 
       {/* Fines & Chapa + AI Librarian Quick Panels */}
       <section className="row g-3 mt-3">
-        <div className="col-lg-5">
+        <div className="col-lg-6">
           <div className="card border-0 shadow-sm h-100">
             <div className="card-body d-flex flex-column justify-content-between">
               <div>
-                <span className="lib-eyebrow">FINES &amp; CHAPA PAYMENTS</span>
-                <h5 className="mt-1 mb-2">Fine Settlement Overview</h5>
-                <p className="text-muted small mb-3">
-                  Track overdue &amp; damage fines, verify Chapa online payments, record cash receipts, and review fine reports.
-                </p>
-                <div className="d-flex gap-3 mb-3">
+                <div className="d-flex justify-content-between align-items-start">
+                  <div>
+                    <span className="lib-eyebrow">FINES &amp; CHAPA PAYMENTS</span>
+                    <h5 className="mt-1 mb-2">Fine &amp; Chapa Settlement</h5>
+                  </div>
+                  <Link to="/fines" className="btn btn-sm btn-primary">
+                    <i className="bi bi-cash-coin me-1" /> Full Fines Page
+                  </Link>
+                </div>
+
+                <div className="d-flex gap-4 mb-3">
                   <div>
                     <div className="fs-4 fw-bold text-danger">
                       {fines.filter((f) => !['paid', 'waived'].includes(String(f.status).toLowerCase())).length}
@@ -943,16 +1044,124 @@ export default function LibrarianDashboard() {
                     </div>
                     <small className="text-muted">Outstanding</small>
                   </div>
+                  <div>
+                    <div className="fs-4 fw-bold text-warning">
+                      {finePayments.filter((p) => String(p.status).toLowerCase() === 'pending').length}
+                    </div>
+                    <small className="text-muted">Pending Chapa/Receipts</small>
+                  </div>
                 </div>
+
+                {chapaCheckoutInfo && (
+                  <div className="alert alert-info py-2 px-3 small mb-3">
+                    <div className="fw-semibold">
+                      Chapa Checkout Ready — Fine #{chapaCheckoutInfo.fineId} ({chapaCheckoutInfo.user}, {formatMoney(chapaCheckoutInfo.amount)})
+                    </div>
+                    <div className="text-truncate mb-1">
+                      Ref: <code>{chapaCheckoutInfo.tx_ref}</code>
+                    </div>
+                    <div className="d-flex flex-wrap gap-2">
+                      <a
+                        href={chapaCheckoutInfo.checkout_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-sm btn-success"
+                      >
+                        Open Chapa Checkout
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(chapaCheckoutInfo.checkout_url);
+                          toast.success('Chapa link copied!');
+                        }}
+                      >
+                        Copy Link
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-link text-muted p-0 ms-auto"
+                        onClick={() => setChapaCheckoutInfo(null)}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {fines
+                  .filter((f) => !['paid', 'waived'].includes(String(f.status).toLowerCase()))
+                  .slice(0, 4)
+                  .map((fine) => (
+                    <div
+                      key={fine.id}
+                      className="d-flex flex-wrap justify-content-between align-items-center border-top py-2 gap-2"
+                    >
+                      <div className="small">
+                        <strong>{fine.user_username || `User #${fine.user}`}</strong>{' '}
+                        <span className="badge bg-light text-dark text-uppercase">{fine.reason}</span>
+                        <div className="text-muted">
+                          Balance: <strong>{formatMoney(fine.outstanding_balance)}</strong>
+                        </div>
+                      </div>
+                      <div className="d-flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-success py-0 px-2"
+                          onClick={() => handleInitChapa(fine)}
+                          disabled={busyId === `chapa-${fine.id}`}
+                        >
+                          Chapa
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-primary py-0 px-2"
+                          onClick={() => handleRecordCashFine(fine)}
+                          disabled={busyId === `cash-${fine.id}`}
+                        >
+                          Cash
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-secondary py-0 px-2"
+                          onClick={() => handleWaiveFine(fine)}
+                          disabled={busyId === `waive-${fine.id}`}
+                        >
+                          Waive
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                {finePayments
+                  .filter((p) => String(p.status).toLowerCase() === 'pending' && String(p.provider).toLowerCase() === 'chapa')
+                  .slice(0, 3)
+                  .map((payment) => (
+                    <div
+                      key={payment.id}
+                      className="d-flex justify-content-between align-items-center border-top py-2 gap-2 small bg-light px-2 rounded mt-1"
+                    >
+                      <div>
+                        <span className="badge bg-warning text-dark me-1">Pending Chapa</span>
+                        <code>{payment.tx_ref}</code> — {formatMoney(payment.amount)}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary py-0 px-2"
+                        onClick={() => handleVerifyChapaPayment(payment)}
+                        disabled={busyId === `verify-chapa-${payment.id}`}
+                      >
+                        Verify Chapa
+                      </button>
+                    </div>
+                  ))}
               </div>
-              <Link to="/fines" className="btn btn-primary w-100">
-                <i className="bi bi-cash-coin me-2" /> Open Fine &amp; Payment Management
-              </Link>
             </div>
           </div>
         </div>
 
-        <div className="col-lg-7">
+        <div className="col-lg-6">
           <div className="card border-0 shadow-sm h-100">
             <div className="card-body">
               <div className="d-flex justify-content-between align-items-center mb-2">

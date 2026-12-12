@@ -21,6 +21,10 @@ class BorrowRecord(models.Model):
         SEVERE = "severe", "Severe"
         LOST = "lost", "Lost"
 
+    class BorrowMode(models.TextChoices):
+        ONLINE = "online", "Online Borrow"
+        PHYSICAL = "physical", "Physical Borrow"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -53,8 +57,74 @@ class BorrowRecord(models.Model):
         on_delete=models.SET_NULL,
         related_name="issued_book_borrows",
     )
+    borrow_mode = models.CharField(
+        max_length=16,
+        choices=BorrowMode.choices,
+        default=BorrowMode.ONLINE,
+    )
+    borrower_full_name = models.CharField(max_length=255, blank=True)
+    borrower_id_number = models.CharField(max_length=100, blank=True)
+    borrower_email = models.EmailField(blank=True)
+    borrower_phone = models.CharField(max_length=32, blank=True)
+    book_code = models.CharField(max_length=100, blank=True)
+    selfie_photo = models.ImageField(
+        upload_to="borrowings/selfies/",
+        null=True,
+        blank=True,
+    )
+    id_photo = models.ImageField(
+        upload_to="borrowings/id_photos/",
+        null=True,
+        blank=True,
+    )
+
     class Meta:
         ordering = ["-issue_date"]
 
     def __str__(self):
         return f"{self.user} -> {self.book} ({self.status})"
+
+
+class BookWaitlist(models.Model):
+    class Status(models.TextChoices):
+        WAITING = "waiting", "Waiting"
+        FULFILLED = "fulfilled", "Fulfilled"
+        CANCELLED = "cancelled", "Cancelled"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="book_waitlists",
+    )
+    book = models.ForeignKey(
+        Book,
+        on_delete=models.CASCADE,
+        related_name="waitlist_entries",
+    )
+    borrower_full_name = models.CharField(max_length=255, blank=True)
+    borrower_id_number = models.CharField(max_length=100, blank=True)
+    borrower_email = models.EmailField(blank=True)
+    borrower_phone = models.CharField(max_length=32, blank=True)
+    selfie_photo = models.ImageField(
+        upload_to="waitlist/selfies/",
+        null=True,
+        blank=True,
+    )
+    id_photo = models.ImageField(
+        upload_to="waitlist/id_photos/",
+        null=True,
+        blank=True,
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.WAITING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    fulfilled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"Waitlist: {self.user} -> {self.book} ({self.status})"

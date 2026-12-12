@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { useRbac } from '../../context/RbacContext';
 import { useTheme } from '../../context/ThemeContext';
 import LanguageSwitcher from './LanguageSwitcher';
 import NotificationBell from './NotificationBell';
@@ -10,6 +11,7 @@ import './Navbar.css';
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
   const { t } = useLanguage();
+  const { hasPermission, roles: rbacRoles } = useRbac();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -140,19 +142,28 @@ const Navbar = () => {
 
         <div className={`navbar-menu ${mobileOpen ? 'open' : ''}`}>
           <ul className="navbar-links">
-            <li><NavLink to="/books">{t('nav.books')}</NavLink></li>
-            <li><NavLink to="/borrowings">{t('nav.myBorrowings')}</NavLink></li>
-            <li><NavLink to="/digital">{t('nav.digital')}</NavLink></li>
+            {(rbacRoles.length === 0 || hasPermission('books.view')) && (
+              <li><NavLink to="/books">{t('nav.books')}</NavLink></li>
+            )}
+            {(rbacRoles.length === 0 || hasPermission('borrowing.view')) && (
+              <li><NavLink to="/borrowings">{t('nav.myBorrowings')}</NavLink></li>
+            )}
+            {(rbacRoles.length === 0 || hasPermission('digital_resources.view')) && (
+              <li><NavLink to="/digital">{t('nav.digital')}</NavLink></li>
+            )}
+            {(rbacRoles.length === 0 || hasPermission('fines.view')) && (
+              <li><NavLink to="/fines">Fines</NavLink></li>
+            )}
             {isStaff && (
               <li><NavLink to="/digital-officer/dashboard">{t('nav.digitalManagement')}</NavLink></li>
             )}
-            {user?.role === 'admin' && (
+            {(user?.role === 'admin' && rbacRoles.length === 0) || hasPermission('users.manage') ? (
               <li>
                 <NavLink to="/users">
                   <i className="bi bi-people me-1" /> {t('nav.users')}
                 </NavLink>
               </li>
-            )}
+            ) : null}
           </ul>
 
           {/* Mobile-only user block */}

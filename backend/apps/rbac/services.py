@@ -12,6 +12,7 @@ from .models import (
     NavigationItem,
     PageComponent,
     Permission,
+    RbacCategory,
     Role,
     RolePermission,
     UserRole,
@@ -322,6 +323,34 @@ WIDGET_LIBRARY = [
         'default_column_span': 12,
         'default_config': {},
     },
+    {
+        'widget_type': 'drawing_canvas',
+        'name': 'Design & Drawing Studio',
+        'description': 'Interactive canvas with brush, shapes, colors, PNG export, and workspace save.',
+        'default_column_span': 12,
+        'default_config': {'module_key': 'workspace', 'record_type': 'design'},
+    },
+    {
+        'widget_type': 'team_chat',
+        'name': 'Team Chat & Collaboration',
+        'description': 'Live team discussion, messages, and shared links for this workspace.',
+        'default_column_span': 6,
+        'default_config': {'module_key': 'workspace', 'record_type': 'chat_message'},
+    },
+    {
+        'widget_type': 'platform_links',
+        'name': 'Platform & Tool Connections',
+        'description': 'Quick-launch external design/work platforms and internal tools.',
+        'default_column_span': 6,
+        'default_config': {
+            'platforms': [
+                {'name': 'Canva', 'url': 'https://www.canva.com', 'icon': 'bi-palette'},
+                {'name': 'Figma', 'url': 'https://www.figma.com', 'icon': 'bi-vector-pen'},
+                {'name': 'Adobe Express', 'url': 'https://express.adobe.com', 'icon': 'bi-brush'},
+                {'name': 'Google Drive', 'url': 'https://drive.google.com', 'icon': 'bi-cloud'},
+            ]
+        },
+    },
 ]
 
 PAGE_TEMPLATES = [
@@ -429,9 +458,38 @@ SYSTEM_ROLES = [
 ]
 
 
+DEFAULT_CATEGORIES = [
+    ('system', 'System', 'role', 'dark', 'Built-in core system roles'),
+    ('library', 'Library Operations', 'role', 'primary', 'Library circulation and catalog roles'),
+    ('academic', 'Academic & Research', 'role', 'info', 'Faculty, researchers, and students'),
+    ('administrative', 'Administrative', 'role', 'warning', 'University administrative roles'),
+    ('technical', 'Technical & Digital', 'role', 'secondary', 'IT, digital media, and technical roles'),
+    ('custom', 'Custom', 'role', 'success', 'Custom organization-defined roles'),
+    ('core', 'Core Library', 'module', 'primary', 'Core catalog and circulation modules'),
+    ('operations', 'Operations', 'module', 'info', 'Operational library workflows'),
+    ('digital', 'Digital & Media', 'module', 'secondary', 'Digital resources and design modules'),
+    ('analytics', 'Analytics & Reports', 'module', 'warning', 'Reporting and analytics modules'),
+    ('administration', 'Administration', 'module', 'dark', 'System & RBAC administration'),
+    ('workspace', 'Dynamic Workspace', 'module', 'success', 'Dynamic no-code workspace records'),
+]
+
+
 @transaction.atomic
 def seed_rbac_defaults():
-    """Idempotently register all built-in modules, features, permissions, and system roles."""
+    """Idempotently register all built-in categories, modules, features, permissions, and system roles."""
+    for slug, name, scope, color, desc in DEFAULT_CATEGORIES:
+        RbacCategory.objects.get_or_create(
+            slug=slug,
+            defaults={
+                'name': name,
+                'scope': scope,
+                'color': color,
+                'description': desc,
+                'is_system': True,
+                'is_active': True,
+            },
+        )
+
     all_permissions = {}
 
     for mod_def in MODULE_REGISTRY:
@@ -515,10 +573,19 @@ _RBAC_SEEDED = False
 def ensure_rbac_seeded():
     """Ensure RBAC defaults exist before evaluating permissions or returning config."""
     global _RBAC_SEEDED
-    if _RBAC_SEEDED and Role.objects.exists() and Module.objects.exists():
+    if (
+        _RBAC_SEEDED
+        and Role.objects.exists()
+        and Module.objects.exists()
+        and RbacCategory.objects.exists()
+    ):
         return
     with _RBAC_SEED_LOCK:
-        if not Role.objects.exists() or not Module.objects.exists():
+        if (
+            not Role.objects.exists()
+            or not Module.objects.exists()
+            or not RbacCategory.objects.exists()
+        ):
             with transaction.atomic():
                 seed_rbac_defaults()
         _RBAC_SEEDED = True
@@ -574,12 +641,13 @@ def get_user_active_roles(user):
             roles_by_id[assignment.role_id] = assignment.role
             ordered_roles.append(assignment.role)
 
-    legacy_slug = getattr(user, 'role', None)
-    if legacy_slug:
-        legacy_role = Role.objects.filter(slug=legacy_slug, is_active=True).first()
-        if legacy_role and legacy_role.id not in roles_by_id:
-            roles_by_id[legacy_role.id] = legacy_role
-            ordered_roles.append(legacy_role)
+    if not ordered_roles:
+        legacy_slug = getattr(user, 'role', None)
+        if legacy_slug:
+            legacy_role = Role.objects.filter(slug=legacy_slug, is_active=True).first()
+            if legacy_role and legacy_role.id not in roles_by_id:
+                roles_by_id[legacy_role.id] = legacy_role
+                ordered_roles.append(legacy_role)
 
     if getattr(user, 'is_superuser', False):
         admin_role = Role.objects.filter(slug='admin', is_active=True).first()

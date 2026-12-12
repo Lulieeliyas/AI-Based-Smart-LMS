@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { toast } from 'react-toastify';
 import bookService from '../../services/bookService';
 import userService from '../../services/userService';
 import borrowingService from '../../services/borrowingService';
+import './BorrowRegistration.css';
 
 export default function IssueBookModal({ onClose, onSuccess, initialBook = null }) {
   const [books, setBooks] = useState([]);
@@ -10,12 +11,21 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
   const [loadingData, setLoadingData] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  const [borrowerMode, setBorrowerMode] = useState('existing'); // 'existing' | 'walkin'
   const [selectedBookId, setSelectedBookId] = useState(initialBook?.id ? String(initialBook.id) : '');
   const [selectedUserId, setSelectedUserId] = useState('');
   const [dueDays, setDueDays] = useState('14');
   const [customDueDate, setCustomDueDate] = useState('');
   const [searchBook, setSearchBook] = useState('');
   const [searchUser, setSearchUser] = useState('');
+
+  const [regForm, setRegForm] = useState({
+    full_name: '',
+    id_number: '',
+    email: '',
+    phone: '',
+    book_code: initialBook?.isbn || (initialBook?.id ? `BK-${initialBook.id}` : ''),
+  });
 
   useEffect(() => {
     const fetchData = async () => {
@@ -45,14 +55,53 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
   const selectedBook = books.find((b) => String(b.id) === String(selectedBookId)) || initialBook;
   const selectedUser = users.find((u) => String(u.id) === String(selectedUserId));
 
-  // Compute default due date
   useEffect(() => {
-    if (selectedUser?.role === 'academic_staff') {
-      setDueDays('30');
-    } else {
-      setDueDays('14');
+    if (selectedUser) {
+      setDueDays(selectedUser.role === 'academic_staff' ? '30' : '14');
+      setRegForm((prev) => ({
+        ...prev,
+        full_name:
+          [selectedUser.first_name, selectedUser.last_name].filter(Boolean).join(' ') ||
+          selectedUser.username ||
+          '',
+        id_number: selectedUser.student_id || '',
+        email: selectedUser.email || '',
+        phone: selectedUser.phone || '',
+      }));
     }
   }, [selectedUser]);
+
+  useEffect(() => {
+    if (selectedBook) {
+      setRegForm((prev) => ({
+        ...prev,
+        book_code: selectedBook.isbn || `BK-${selectedBook.id}`,
+      }));
+    }
+  }, [selectedBook]);
+
+  const computedDueDate = useMemo(() => {
+    if (customDueDate) return customDueDate;
+    const d = new Date();
+    d.setDate(d.getDate() + Number(dueDays || 14));
+    return d.toISOString().split('T')[0];
+  }, [customDueDate, dueDays]);
+
+  const isIdentityComplete = Boolean(
+    regForm.full_name.trim() &&
+      regForm.id_number.trim() &&
+      regForm.email.trim() &&
+      regForm.phone.trim() &&
+      regForm.book_code.trim()
+  );
+
+  const canSubmit = Boolean(
+    !submitting &&
+      !loadingData &&
+      selectedBookId &&
+      (borrowerMode === 'walkin' || selectedUserId) &&
+      isIdentityComplete
+  );
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,8 +111,13 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
       return;
     }
 
-    if (!selectedUserId) {
-      toast.error('Please select a student or member to issue to.');
+    if (borrowerMode === 'existing' && !selectedUserId) {
+      toast.error('Please select a member or switch to Walk-in Registration.');
+      return;
+    }
+
+    if (!regForm.full_name.trim() || !regForm.id_number.trim() || !regForm.email.trim() || !regForm.phone.trim()) {
+      toast.error('Full name, ID number, email, and phone number are required for physical registration.');
       return;
     }
 
@@ -81,18 +135,23 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
     try {
       const payload = {
         book_id: selectedBookId,
-        user_id: selectedUserId,
+        user_id: borrowerMode === 'existing' ? selectedUserId : undefined,
         due_days: customDueDate ? undefined : Number(dueDays),
         due_date: customDueDate || undefined,
         direct_issue: true,
+        full_name: regForm.full_name.trim(),
+        id_number: regForm.id_number.trim(),
+        email: regForm.email.trim(),
+        phone: regForm.phone.trim(),
+        book_code: regForm.book_code.trim(),
       };
-
-      await borrowingService.directIssue(payload);
-      toast.success(`Book "${selectedBook?.title || 'Selected Book'}" successfully issued to ${selectedUser?.username || 'member'}!`);
-      if (onSuccess) onSuccess();
+      const res = await borrowingService.directIssueBook(payload);
+      toast.success(
+        `Physical book "${selectedBook?.title || 'Selected Book'}" issued to ${regForm.full_name}!`
+      );
+      if (onSuccess) onSuccess(res.data || res);
       onClose();
     } catch (err) {
-      console.error('Direct issue failed:', err);
       toast.error(err.response?.data?.detail || 'Failed to issue book.');
     } finally {
       setSubmitting(false);
@@ -102,7 +161,11 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
   const filteredBooks = books.filter((b) => {
     if (!searchBook) return true;
     const q = searchBook.toLowerCase();
-    return b.title?.toLowerCase().includes(q) || b.author?.toLowerCase().includes(q) || b.isbn?.includes(q);
+    return (
+      b.title?.toLowerCase().includes(q) ||
+      b.author?.toLowerCase().includes(q) ||
+      b.isbn?.toLowerCase().includes(q)
+    );
   });
 
   const filteredUsers = users.filter((u) => {
@@ -117,112 +180,348 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
     );
   });
 
+  const getInitials = (name) =>
+    (name || 'U')
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() || '')
+      .join('');
+
   return (
-    <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1050 }}>
-      <div className="modal-dialog modal-lg modal-dialog-centered">
-        <div className="modal-content shadow-lg border-0">
-          <div className="modal-header bg-primary text-white">
-            <h5 className="modal-title">
-              <i className="bi bi-journal-arrow-up me-2"></i> Issue Book to Member (Physical Desk)
-            </h5>
-            <button type="button" className="btn-close btn-close-white" onClick={onClose} disabled={submitting}></button>
+    <div className="borrow-reg-backdrop" role="dialog" aria-modal="true">
+      <div className="borrow-reg-dialog">
+        <form onSubmit={handleSubmit} className="borrow-reg-shell">
+          {/* Header */}
+          <div className="borrow-reg-header">
+            <div className="borrow-reg-header-title">
+              <div className="borrow-reg-header-icon">
+                <i className="bi bi-journal-check"></i>
+              </div>
+              <div>
+                <h5 className="fw-bold mb-0">Physical Book Borrow Registration</h5>
+                <small className="text-white-50">
+                  Register borrower identity, link book code, and activate automatic due alerts
+                </small>
+              </div>
+            </div>
+            <div className="d-flex align-items-center gap-2">
+              <span className={`borrow-reg-status-pill ${canSubmit ? 'ready' : 'pending'}`}>
+                <i className={`bi ${canSubmit ? 'bi-check-circle-fill' : 'bi-clock-history'}`}></i>
+                {canSubmit ? 'Ready to Issue' : 'Complete Details'}
+              </span>
+              <button
+                type="button"
+                className="btn-close btn-close-white ms-1"
+                onClick={onClose}
+                disabled={submitting}
+              />
+            </div>
           </div>
 
-          <form onSubmit={handleSubmit}>
-            <div className="modal-body p-4">
-              {loadingData ? (
-                <div className="text-center py-4">
-                  <div className="spinner-border text-primary" role="status"></div>
-                  <p className="mt-2 text-muted">Loading inventory and members list...</p>
-                </div>
-              ) : (
-                <>
-                  <div className="row g-3">
-                    {/* Select Member */}
-                    <div className="col-md-6">
-                      <label className="form-label fw-bold">
-                        1. Select Library Member <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        className="form-control form-control-sm mb-2"
-                        placeholder="Filter member by name, username or ID..."
-                        value={searchUser}
-                        onChange={(e) => setSearchUser(e.target.value)}
-                      />
-                      <select
-                        className="form-select"
-                        size={6}
-                        value={selectedUserId}
-                        onChange={(e) => setSelectedUserId(e.target.value)}
-                        required
-                      >
-                        <option value="" disabled>-- Select borrower --</option>
-                        {filteredUsers.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.first_name || u.last_name ? `${u.first_name} ${u.last_name} (${u.username})` : u.username} — [{u.role.toUpperCase()}] {u.student_id ? `ID: ${u.student_id}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      {selectedUser && (
-                        <div className="mt-2 p-2 bg-light rounded small">
-                          <strong>Borrower:</strong> {selectedUser.first_name} {selectedUser.last_name} ({selectedUser.username})<br />
-                          <strong>Role:</strong> <span className="badge bg-info text-dark">{selectedUser.role}</span> | <strong>Email:</strong> {selectedUser.email || 'N/A'}
-                        </div>
-                      )}
+          {/* Scrollable Body */}
+          <div className="borrow-reg-body">
+            {loadingData ? (
+              <div className="text-center py-5">
+                <div className="spinner-border text-primary" />
+                <p className="mt-2 text-muted mb-0">Loading library members &amp; book inventory...</p>
+              </div>
+            ) : (
+              <>
+                {/* Live Summary Tiles */}
+                <div className="borrow-reg-summary">
+                  <div className="borrow-reg-summary-tile">
+                    <div className="borrow-reg-tile-icon indigo">
+                      <i className="bi bi-person-badge"></i>
                     </div>
-
-                    {/* Select Book */}
-                    <div className="col-md-6">
-                      <label className="form-label fw-bold">
-                        2. Select Book <span className="text-danger">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        className="form-control form-control-sm mb-2"
-                        placeholder="Filter book by title, author, ISBN..."
-                        value={searchBook}
-                        onChange={(e) => setSearchBook(e.target.value)}
-                      />
-                      <select
-                        className="form-select"
-                        size={6}
-                        value={selectedBookId}
-                        onChange={(e) => setSelectedBookId(e.target.value)}
-                        required
-                      >
-                        <option value="" disabled>-- Select book --</option>
-                        {filteredBooks.map((b) => {
-                          const avail = Number(b.available_copies ?? b.available_quantity ?? 0);
-                          const isPublic = b.access_type === 'public';
-                          return (
-                            <option key={b.id} value={b.id} disabled={isPublic || avail <= 0}>
-                              {b.title} — {b.author} ({isPublic ? 'PUBLIC - READ ONLY' : (avail > 0 ? `${avail} avail` : 'OUT OF STOCK')})
-                            </option>
-                          );
-                        })}
-                      </select>
-                      {selectedBook && (
-                        <div className="mt-2 p-2 bg-light rounded small">
-                          <strong>Selected:</strong> {selectedBook.title} by {selectedBook.author}<br />
-                          <strong>Stock:</strong> {selectedBook.available_copies ?? selectedBook.available_quantity} available of {selectedBook.total_copies ?? selectedBook.quantity} total
-                        </div>
-                      )}
+                    <div className="overflow-hidden">
+                      <div className="text-uppercase text-muted fw-bold" style={{ fontSize: '0.68rem' }}>
+                        Borrower
+                      </div>
+                      <div className="fw-bold text-dark text-truncate">
+                        {regForm.full_name || 'Select or register'}
+                      </div>
+                      <div className="small text-muted text-truncate">
+                        {regForm.id_number || 'ID required'}
+                      </div>
                     </div>
                   </div>
 
-                  <hr className="my-3" />
+                  <div className="borrow-reg-summary-tile">
+                    <div className="borrow-reg-tile-icon sky">
+                      <i className="bi bi-book"></i>
+                    </div>
+                    <div className="overflow-hidden">
+                      <div className="text-uppercase text-muted fw-bold" style={{ fontSize: '0.68rem' }}>
+                        Physical Book
+                      </div>
+                      <div className="fw-bold text-dark text-truncate">
+                        {selectedBook ? selectedBook.title : 'Choose a book'}
+                      </div>
+                      <div className="small text-primary fw-semibold text-truncate">
+                        {regForm.book_code || 'Book code'}
+                      </div>
+                    </div>
+                  </div>
 
-                  {/* Loan Duration / Due Date */}
+                  <div className="borrow-reg-summary-tile">
+                    <div className="borrow-reg-tile-icon emerald">
+                      <i className="bi bi-calendar-check"></i>
+                    </div>
+                    <div>
+                      <div className="text-uppercase text-muted fw-bold" style={{ fontSize: '0.68rem' }}>
+                        Return Due Date
+                      </div>
+                      <div className="fw-bold text-success">{computedDueDate}</div>
+                      <div className="small text-muted">Email &amp; SMS alerts active</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Segmented Mode Switcher */}
+                <div className="borrow-reg-segment">
+                  <button
+                    type="button"
+                    className={`borrow-reg-segment-btn ${borrowerMode === 'existing' ? 'active' : ''}`}
+                    onClick={() => setBorrowerMode('existing')}
+                  >
+                    <i className="bi bi-person-check"></i>
+                    Existing Library Member
+                  </button>
+                  <button
+                    type="button"
+                    className={`borrow-reg-segment-btn ${borrowerMode === 'walkin' ? 'active' : ''}`}
+                    onClick={() => {
+                      setBorrowerMode('walkin');
+                      setSelectedUserId('');
+                      setRegForm((p) => ({ ...p, full_name: '', id_number: '', email: '', phone: '' }));
+                    }}
+                  >
+                    <i className="bi bi-person-plus"></i>
+                    Walk-in Borrower Registration
+                  </button>
+                </div>
+
+                {/* Member & Book Picker Cards */}
+                <div className="row g-3 mb-3">
+                  {borrowerMode === 'existing' && (
+                    <div className="col-md-6">
+                      <div className="borrow-reg-card h-100">
+                        <div className="borrow-reg-section-label">
+                          <span className="borrow-reg-step-num">1</span>
+                          Select Member
+                        </div>
+                        <div className="borrow-reg-input-wrap mb-2">
+                          <i className="bi bi-search"></i>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            placeholder="Filter by name, ID, email..."
+                            value={searchUser}
+                            onChange={(e) => setSearchUser(e.target.value)}
+                          />
+                        </div>
+                        <div className="borrow-reg-list">
+                          {filteredUsers.length === 0 ? (
+                            <div className="text-muted small p-3 text-center">No matching members found.</div>
+                          ) : (
+                            filteredUsers.map((u) => {
+                              const active = String(selectedUserId) === String(u.id);
+                              const name =
+                                u.first_name || u.last_name
+                                  ? `${u.first_name} ${u.last_name}`.trim()
+                                  : u.username;
+                              return (
+                                <button
+                                  type="button"
+                                  key={u.id}
+                                  className={`borrow-reg-item ${active ? 'selected' : ''}`}
+                                  onClick={() => setSelectedUserId(String(u.id))}
+                                >
+                                  <div className="d-flex align-items-center gap-2 overflow-hidden">
+                                    <div className="borrow-reg-avatar">{getInitials(name)}</div>
+                                    <div className="overflow-hidden">
+                                      <div className="fw-semibold small text-dark text-truncate">{name}</div>
+                                      <div className="small text-muted text-truncate">
+                                        {u.email} {u.student_id ? `• ${u.student_id}` : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span className="badge bg-primary-subtle text-primary">{u.role}</span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className={borrowerMode === 'existing' ? 'col-md-6' : 'col-12'}>
+                    <div className="borrow-reg-card h-100">
+                      <div className="borrow-reg-section-label">
+                        <span className="borrow-reg-step-num">{borrowerMode === 'existing' ? '2' : '1'}</span>
+                        Select Physical Book
+                      </div>
+                      <div className="borrow-reg-input-wrap mb-2">
+                        <i className="bi bi-search"></i>
+                        <input
+                          type="text"
+                          className="form-control form-control-sm"
+                          placeholder="Search book by title, author, code/ISBN..."
+                          value={searchBook}
+                          onChange={(e) => setSearchBook(e.target.value)}
+                        />
+                      </div>
+                      <div className="borrow-reg-list">
+                        {filteredBooks.length === 0 ? (
+                          <div className="text-muted small p-3 text-center">No matching books found.</div>
+                        ) : (
+                          filteredBooks.map((b) => {
+                            const avail = Number(b.available_copies ?? b.available_quantity ?? 0);
+                            const isPublic = b.access_type === 'public';
+                            const disabled = isPublic || avail <= 0;
+                            const active = String(selectedBookId) === String(b.id);
+                            return (
+                              <button
+                                type="button"
+                                key={b.id}
+                                disabled={disabled}
+                                className={`borrow-reg-item ${active ? 'selected' : ''}`}
+                                onClick={() => setSelectedBookId(String(b.id))}
+                              >
+                                <div className="d-flex align-items-center gap-2 overflow-hidden">
+                                  <div
+                                    className="borrow-reg-tile-icon sky"
+                                    style={{ width: '34px', height: '34px' }}
+                                  >
+                                    <i className="bi bi-book-half"></i>
+                                  </div>
+                                  <div className="overflow-hidden">
+                                    <div className="fw-semibold small text-dark text-truncate">{b.title}</div>
+                                    <div className="small text-muted text-truncate">
+                                      {b.author || 'Unknown'} • {b.isbn || `BK-${b.id}`}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`badge ${
+                                    isPublic
+                                      ? 'bg-secondary-subtle text-secondary'
+                                      : avail > 0
+                                      ? 'bg-success-subtle text-success'
+                                      : 'bg-danger-subtle text-danger'
+                                  }`}
+                                >
+                                  {isPublic ? 'PUBLIC' : avail > 0 ? `${avail} avail` : 'OUT'}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Borrower Identity Form */}
+                <div className="borrow-reg-card mb-3">
+                  <div className="borrow-reg-section-label">
+                    <span className="borrow-reg-step-num">{borrowerMode === 'existing' ? '3' : '2'}</span>
+                    Borrower Identity &amp; Book Code
+                  </div>
                   <div className="row g-3">
                     <div className="col-md-6">
-                      <label className="form-label fw-bold">Loan Duration</label>
-                      <div className="d-flex gap-2">
+                      <label className="form-label fw-semibold small mb-1">Full Name *</label>
+                      <div className="borrow-reg-input-wrap">
+                        <i className="bi bi-person"></i>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="e.g. Abebe Kebede"
+                          value={regForm.full_name}
+                          onChange={(e) => setRegForm((p) => ({ ...p, full_name: e.target.value }))}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-md-6">
+                      <label className="form-label fw-semibold small mb-1">ID Number *</label>
+                      <div className="borrow-reg-input-wrap">
+                        <i className="bi bi-credit-card-2-front"></i>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="Student / Staff / National ID"
+                          value={regForm.id_number}
+                          onChange={(e) => setRegForm((p) => ({ ...p, id_number: e.target.value }))}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-md-4">
+                      <label className="form-label fw-semibold small mb-1">Email (1-Day &amp; Due Alerts) *</label>
+                      <div className="borrow-reg-input-wrap">
+                        <i className="bi bi-envelope"></i>
+                        <input
+                          type="email"
+                          className="form-control"
+                          placeholder="borrower@example.com"
+                          value={regForm.email}
+                          onChange={(e) => setRegForm((p) => ({ ...p, email: e.target.value }))}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-md-4">
+                      <label className="form-label fw-semibold small mb-1">Phone Number (SMS Alerts) *</label>
+                      <div className="borrow-reg-input-wrap">
+                        <i className="bi bi-telephone"></i>
+                        <input
+                          type="tel"
+                          className="form-control"
+                          placeholder="+2519..."
+                          value={regForm.phone}
+                          onChange={(e) => setRegForm((p) => ({ ...p, phone: e.target.value }))}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-md-4">
+                      <label className="form-label fw-semibold small mb-1">Book Code / ISBN *</label>
+                      <div className="borrow-reg-input-wrap">
+                        <i className="bi bi-upc-scan"></i>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={regForm.book_code}
+                          onChange={(e) => setRegForm((p) => ({ ...p, book_code: e.target.value }))}
+                          required
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Loan Schedule */}
+                <div className="borrow-reg-card">
+                  <div className="borrow-reg-section-label">
+                    <span className="borrow-reg-step-num">{borrowerMode === 'existing' ? '4' : '3'}</span>
+                    Loan Duration &amp; Return Date
+                  </div>
+                  <div className="row g-3 align-items-center">
+                    <div className="col-md-7">
+                      <div className="d-flex gap-2 flex-wrap">
                         {['7', '14', '30', '60'].map((days) => (
                           <button
                             type="button"
                             key={days}
-                            className={`btn btn-sm ${dueDays === days && !customDueDate ? 'btn-primary' : 'btn-outline-secondary'}`}
+                            className={`borrow-reg-duration-pill ${
+                              dueDays === days && !customDueDate ? 'active' : ''
+                            }`}
                             onClick={() => {
                               setDueDays(days);
                               setCustomDueDate('');
@@ -232,49 +531,45 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
                           </button>
                         ))}
                       </div>
-                      <small className="text-muted d-block mt-1">
-                        Default: 14 days for students, 30 days for academic staff.
-                      </small>
                     </div>
-
-                    <div className="col-md-6">
-                      <label className="form-label fw-bold">Or Set Specific Due Date</label>
-                      <input
-                        type="date"
-                        className="form-control"
-                        min={new Date().toISOString().split('T')[0]}
-                        value={customDueDate}
-                        onChange={(e) => setCustomDueDate(e.target.value)}
-                      />
+                    <div className="col-md-5">
+                      <div className="borrow-reg-input-wrap">
+                        <i className="bi bi-calendar3"></i>
+                        <input
+                          type="date"
+                          className="form-control"
+                          min={new Date().toISOString().split('T')[0]}
+                          value={customDueDate}
+                          onChange={(e) => setCustomDueDate(e.target.value)}
+                        />
+                      </div>
                     </div>
                   </div>
-                </>
-              )}
-            </div>
+                </div>
+              </>
+            )}
+          </div>
 
-            <div className="modal-footer bg-light">
-              <button type="button" className="btn btn-secondary" onClick={onClose} disabled={submitting}>
+          {/* Footer */}
+          <div className="borrow-reg-footer">
+            <div className="small text-muted d-flex align-items-center gap-2">
+              <i className="bi bi-bell-fill text-primary"></i>
+              Automatic 1-day-left, due-date &amp; overdue Email/SMS reminders
+            </div>
+            <div className="d-flex gap-2">
+              <button type="button" className="btn btn-light border px-3" onClick={onClose} disabled={submitting}>
                 Cancel
               </button>
               <button
                 type="submit"
-                className="btn btn-primary"
-                disabled={submitting || loadingData || !selectedBookId || !selectedUserId}
+                className="btn btn-primary px-4 fw-semibold shadow-sm"
+                disabled={!canSubmit}
               >
-                {submitting ? (
-                  <>
-                    <span className="spinner-border spinner-border-sm me-2"></span>
-                    Issuing...
-                  </>
-                ) : (
-                  <>
-                    <i className="bi bi-check2-circle me-1"></i> Confirm & Issue Book
-                  </>
-                )}
+                {submitting ? 'Issuing...' : 'Confirm & Issue Physical Book'}
               </button>
             </div>
-          </form>
-        </div>
+          </div>
+        </form>
       </div>
     </div>
   );

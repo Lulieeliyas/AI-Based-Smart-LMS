@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import apiClient from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
+import { useRbac } from '../../context/RbacContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import './Login.css';
@@ -43,6 +44,7 @@ const Login = () => {
   const [rememberMe, setRememberMe] = useState(false);
 
   const { login } = useAuth();
+  const { refreshWorkspace } = useRbac();
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -78,20 +80,13 @@ const Login = () => {
         );
 
         let targetPath = getDashboardPathForRole(user?.role);
-        if (user?.role !== 'admin') {
-          try {
-            const extRes = await apiClient.get('/users/my-external-dashboards/');
-            if (extRes.data?.has_external_dashboard && extRes.data?.default_external_dashboard?.external_url) {
-              targetPath = extRes.data.default_external_dashboard.external_url;
-            } else if (user?.role === 'librarian') {
-              const permRes = await apiClient.get('/users/my-librarian-permissions/');
-              if (permRes.data?.has_assignment) {
-                targetPath = '/external-dashboard';
-              }
-            }
-          } catch {
-            // fallback to default role dashboard
+        try {
+          const workspaceData = await refreshWorkspace();
+          if (workspaceData?.default_dashboard?.slug) {
+            targetPath = `/workspace/${workspaceData.default_dashboard.slug}`;
           }
+        } catch {
+          // fallback to default role dashboard
         }
         navigate(targetPath, {
           replace: true

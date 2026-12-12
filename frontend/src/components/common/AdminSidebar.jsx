@@ -1,52 +1,35 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useRbac } from '../../context/RbacContext';
-import externalDashboardService from '../../services/externalDashboardService';
 import './AdminSidebar.css';
 
 function AdminSidebar({ user, expanded, onToggle }) {
     const { t } = useLanguage();
     const { unreadCount } = useNotifications();
     const {
+        roles: rbacRoles,
         dashboards: rbacDashboards,
+        default_dashboard: defaultRbacDashboard,
         pages: rbacPages,
         navigation: rbacNavigation,
         hasPermission,
+        hasAnyPermission,
     } = useRbac();
     const [openGroup, setOpenGroup] = useState(null);
-    const [extInfo, setExtInfo] = useState({
-        dashboards: [],
-        default_external_dashboard: null,
-        restrict_main_librarian: false,
-    });
 
-    const role = user?.role;
+    const rbacRoleSlugs = rbacRoles.map((r) => r.slug);
+    const hasCustomRbac = rbacRoleSlugs.length > 0;
+    const role = hasCustomRbac ? rbacRoleSlugs[0] : user?.role;
+    const hasRole = (slug) =>
+        hasCustomRbac ? rbacRoleSlugs.includes(slug) : user?.role === slug;
 
-    useEffect(() => {
-        if (!user || role === 'guest') return;
-        let mounted = true;
-        externalDashboardService
-            .getMyExternalDashboards()
-            .then((res) => {
-                if (mounted && res.data) {
-                    setExtInfo(res.data);
-                }
-            })
-            .catch(() => {});
-        return () => {
-            mounted = false;
-        };
-    }, [user, role]);
-
-    const externalDashboards = extInfo.dashboards || [];
-    const restrictMainLibrarian = Boolean(extInfo.restrict_main_librarian && role !== 'admin');
-    const isUnrestrictedLibrarian = role === 'librarian' && !restrictMainLibrarian;
+    const isUnrestrictedLibrarian = hasRole('librarian');
 
     const dashboardPath =
-        (role !== 'admin' && extInfo.default_external_dashboard?.external_url) ||
+        (defaultRbacDashboard?.slug && `/workspace/${defaultRbacDashboard.slug}`) ||
         {
             admin: '/admin/dashboard',
             librarian: '/librarian/dashboard',
@@ -205,26 +188,8 @@ function AdminSidebar({ user, expanded, onToggle }) {
                             </Group>
                         )}
 
-                        {externalDashboards.length > 0 && (
-                            <Group
-                                id="external-dashboards"
-                                icon="bi-window-stack"
-                                title="External Dashboards"
-                            >
-                                {externalDashboards.map((d) => (
-                                    <Item
-                                        key={d.id || d.slug}
-                                        to={d.external_url || `/external-dashboard/${d.slug}`}
-                                        icon="bi-grid-1x2"
-                                    >
-                                        {d.name}
-                                    </Item>
-                                ))}
-                            </Group>
-                        )}
-
                         {/* Books */}
-                        {(role === 'admin' || isUnrestrictedLibrarian) && (
+                        {(hasRole('admin') || isUnrestrictedLibrarian || hasPermission('books.manage')) && (
                             <Group
                                 id="books"
                                 icon="bi-book"
@@ -246,21 +211,20 @@ function AdminSidebar({ user, expanded, onToggle }) {
                             </Group>
                         )}
 
-                        {(role === 'student' ||
-                            role === 'academic_staff' ||
-                            role === 'guest' ||
-                            role === 'digital_officer' ||
-                            (role === 'librarian' && restrictMainLibrarian)) && (
+                        {!(hasRole('admin') || isUnrestrictedLibrarian || hasPermission('books.manage')) &&
+                            (!hasCustomRbac || hasPermission('books.view')) && (
                             <Item to="/books" icon="bi-book">
                                 Books
                             </Item>
                         )}
 
                         {/* Borrowings */}
-                        {(role === 'student' ||
+                        {((!hasCustomRbac && (
+                            role === 'student' ||
                             role === 'academic_staff' ||
                             role === 'librarian' ||
-                            role === 'admin') && (
+                            role === 'admin'
+                        )) || hasAnyPermission(['borrowing.view', 'borrowing.manage'])) && (
                             <Group
                                 id="borrowing"
                                 icon="bi-arrow-left-right"
@@ -273,7 +237,7 @@ function AdminSidebar({ user, expanded, onToggle }) {
                                     My Borrowings
                                 </Item>
 
-                                {(role === 'admin' || isUnrestrictedLibrarian) && (
+                                {(hasRole('admin') || isUnrestrictedLibrarian || hasPermission('borrowing.manage')) && (
                                     <Item
                                         to="/borrowings/all"
                                         icon="bi-collection"
@@ -285,7 +249,7 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         )}
 
                         {/* Recommendations */}
-                        {role !== 'guest' && (
+                        {!hasCustomRbac && role !== 'guest' && (
                             <Item
                                 to="/recommendations"
                                 icon="bi-stars"
@@ -295,14 +259,16 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         )}
 
                         {/* Digital Resources */}
-                        <Item
-                            to="/digital"
-                            icon="bi-file-earmark-pdf"
-                        >
-                            Digital Resources
-                        </Item>
+                        {(!hasCustomRbac || hasPermission('digital_resources.view')) && (
+                            <Item
+                                to="/digital"
+                                icon="bi-file-earmark-pdf"
+                            >
+                                Digital Resources
+                            </Item>
+                        )}
 
-                        {role === 'digital_officer' && (
+                        {hasRole('digital_officer') && (
                             <Item
                                 to="/digital-officer/dashboard"
                                 icon="bi-hdd-stack"
@@ -312,19 +278,20 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         )}
 
                         {/* Reports */}
-                        {([
+                        {((!hasCustomRbac && [
                             'student',
                             'academic_staff',
                             'digital_officer',
                             'admin',
-                        ].includes(role) || isUnrestrictedLibrarian) && (
+                        ].includes(role)) || isUnrestrictedLibrarian || hasPermission('reports.view')) && (
                             <Item to="/reports" icon="bi-bar-chart">
                                 Reports
                             </Item>
                         )}
 
                         {/* Fines */}
-                        {role !== 'guest' && (
+                        {((!hasCustomRbac && role !== 'guest') ||
+                            hasAnyPermission(['fines.view', 'fines.manage', 'fines.approve'])) && (
                             <Item
                                 to="/fines"
                                 icon="bi-cash-coin"
@@ -334,14 +301,14 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         )}
 
                         {/* Users */}
-                        {(role === 'admin' || isUnrestrictedLibrarian) && (
+                        {(hasRole('admin') || isUnrestrictedLibrarian || hasPermission('users.manage')) && (
                             <Item to="/users" icon="bi-people">
                                 Manage Users
                             </Item>
                         )}
 
                         {/* Admin-only features */}
-                        {role === 'admin' && (
+                        {hasRole('admin') && (
                             <>
                                 <div className="sidebar-divider" />
 

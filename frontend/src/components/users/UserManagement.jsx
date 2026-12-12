@@ -1,8 +1,9 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import userService from '../../services/userService';
+import rbacService from '../../services/rbacService';
 import { useAuth } from '../../context/AuthContext';
 
 const EMPTY_AUTHORIZED_FORM = {
@@ -13,6 +14,7 @@ const EMPTY_AUTHORIZED_FORM = {
   phone: '',
   department: '',
   role: 'student',
+  rbac_role_slug: '',
 };
 
 const AUTHORIZED_ROLES = [
@@ -79,6 +81,13 @@ const UserManagement = () => {
   });
   const [editAuthorizedSaving, setEditAuthorizedSaving] = useState(false);
 
+  // Dynamic RBAC role & dashboard assignment
+  const [rbacRoles, setRbacRoles] = useState([]);
+  const [rbacModalUser, setRbacModalUser] = useState(null);
+  const [rbacSelectedRoleIds, setRbacSelectedRoleIds] = useState([]);
+  const [rbacPrimaryRoleId, setRbacPrimaryRoleId] = useState('');
+  const [rbacSaving, setRbacSaving] = useState(false);
+
   const isAdmin = user?.role === 'admin';
   const hasAccess = isAdmin || user?.role === 'librarian';
 
@@ -100,6 +109,18 @@ const UserManagement = () => {
           : [];
 
       setUsers(list);
+
+      if (isAdmin) {
+        rbacService
+          .listRoles()
+          .then((res) => {
+            const roleList = Array.isArray(res.data)
+              ? res.data
+              : res.data?.results || [];
+            setRbacRoles(roleList.filter((r) => r.is_active !== false));
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       console.error('Error fetching users:', err);
 
@@ -123,7 +144,7 @@ const UserManagement = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   // --------------------------------------------------
   // Load authorized users
@@ -183,8 +204,30 @@ const UserManagement = () => {
   // Update user role
   // --------------------------------------------------
   const handleRoleChange = async (userId, newRole) => {
+    const builtInRoles = ['student', 'academic_staff', 'librarian', 'admin', 'digital_officer'];
     try {
-      await userService.updateUserRole(userId, newRole);
+      if (builtInRoles.includes(newRole)) {
+        await userService.updateUserRole(userId, newRole);
+        const matchingRbac = rbacRoles.find((r) => r.slug === newRole);
+        if (matchingRbac) {
+          await rbacService.assignUserRoles({
+            user_id: userId,
+            role_ids: [matchingRbac.id],
+            primary_role_id: matchingRbac.id,
+          });
+        }
+      } else {
+        const customRole = rbacRoles.find((r) => r.slug === newRole);
+        if (!customRole) {
+          toast.error('Selected custom role was not found.');
+          return;
+        }
+        await rbacService.assignUserRoles({
+          user_id: userId,
+          role_ids: [customRole.id],
+          primary_role_id: customRole.id,
+        });
+      }
 
       setSuccess('User role updated successfully.');
       toast.success('User role updated successfully.');
@@ -303,27 +346,29 @@ const UserManagement = () => {
   // --------------------------------------------------
   const handleDeleteUser = async (userId, username) => {
     const confirmed = window.confirm(
-      `Are you sure you want to deactivate user "${username}"? ` +
-        'They will no longer be able to sign in. Their records will be preserved.'
+      `Are you sure you want to permanently delete user "${username}"? This action cannot be undone.`
     );
 
     if (!confirmed) return;
 
     try {
-      await userService.deactivateUser(userId);
+      await userService.deleteUser(userId);
 
-      const message = `User "${username}" deactivated successfully.`;
+      const message = `User "${username}" deleted successfully.`;
       setSuccess(message);
       toast.success(message);
 
       await fetchUsers();
+      if (isAdmin) {
+        await fetchAuthorizedUsers();
+      }
     } catch (err) {
-      console.error('Error deactivating user:', err);
+      console.error('Error deleting user:', err);
 
       const message =
         err.response?.data?.detail ||
         err.response?.data?.error ||
-        'Failed to deactivate user account.';
+        'Failed to delete user account.';
 
       setError(message);
       toast.error(message);
@@ -793,6 +838,13 @@ const UserManagement = () => {
             Registered accounts: {users.length}
           </span>
 
+          {isAdmin && (
+            <Link to="/admin/rbac" className="btn btn-dark btn-sm">
+              <i className="bi bi-shield-lock me-1"></i>
+              RBAC &amp; Dashboard Studio
+            </Link>
+          )}
+
           <button
             type="button"
             className="btn btn-outline-primary"
@@ -1064,15 +1116,36 @@ const UserManagement = () => {
                               id="authorized-role"
                               name="role"
                               className="form-select"
-                              value={authorizedForm.role}
-                              onChange={handleAuthorizedFormChange}
+                              value={authorizedForm.rbac_role_slug || authorizedForm.role}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const isBuiltIn = AUTHORIZED_ROLES.some((r) => r.value === val);
+                                setAuthorizedForm((prev) => ({
+                                  ...prev,
+                                  role: isBuiltIn ? val : 'student',
+                                  rbac_role_slug: isBuiltIn ? '' : val,
+                                }));
+                              }}
                               disabled={authorizedSaving}
                             >
-                              {AUTHORIZED_ROLES.map((role) => (
-                                <option key={role.value} value={role.value}>
-                                  {role.label}
-                                </option>
-                              ))}
+                              <optgroup label="Built-in Roles">
+                                {AUTHORIZED_ROLES.map((role) => (
+                                  <option key={role.value} value={role.value}>
+                                    {role.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                              {rbacRoles.filter((r) => !r.is_system).length > 0 && (
+                                <optgroup label="Custom RBAC Roles & Dashboards">
+                                  {rbacRoles
+                                    .filter((r) => !r.is_system)
+                                    .map((r) => (
+                                      <option key={r.id} value={r.slug}>
+                                        {r.name} ({r.category})
+                                      </option>
+                                    ))}
+                                </optgroup>
+                              )}
                             </select>
                           </div>
                         </div>
@@ -1348,15 +1421,36 @@ const UserManagement = () => {
                             id="edit-authorized-role"
                             name="role"
                             className="form-select"
-                            value={editAuthorizedForm.role}
-                            onChange={handleEditAuthorizedFormChange}
+                            value={editAuthorizedForm.rbac_role_slug || editAuthorizedForm.role}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const isBuiltIn = AUTHORIZED_ROLES.some((r) => r.value === val);
+                              setEditAuthorizedForm((prev) => ({
+                                ...prev,
+                                role: isBuiltIn ? val : 'student',
+                                rbac_role_slug: isBuiltIn ? '' : val,
+                              }));
+                            }}
                             required
                           >
-                            {AUTHORIZED_ROLES.map((role) => (
-                              <option key={role.value} value={role.value}>
-                                {role.label}
-                              </option>
-                            ))}
+                            <optgroup label="Built-in Roles">
+                              {AUTHORIZED_ROLES.map((role) => (
+                                <option key={role.value} value={role.value}>
+                                  {role.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                            {rbacRoles.filter((r) => !r.is_system).length > 0 && (
+                              <optgroup label="Custom RBAC Roles & Dashboards">
+                                {rbacRoles
+                                  .filter((r) => !r.is_system)
+                                  .map((r) => (
+                                    <option key={r.id} value={r.slug}>
+                                      {r.name} ({r.category})
+                                    </option>
+                                  ))}
+                              </optgroup>
+                            )}
                           </select>
                         </div>
 
@@ -1467,9 +1561,18 @@ const UserManagement = () => {
                           <td>{item.department || 'N/A'}</td>
 
                           <td>
-                            {AUTHORIZED_ROLES.find(
-                              (role) => role.value === item.role
-                            )?.label || item.role || 'N/A'}
+                            {item.rbac_role_slug ? (
+                              <span className="badge bg-primary">
+                                {rbacRoles.find((r) => r.slug === item.rbac_role_slug)?.name ||
+                                  item.rbac_role_slug}
+                              </span>
+                            ) : (
+                              AUTHORIZED_ROLES.find(
+                                (role) => role.value === item.role
+                              )?.label ||
+                              item.role ||
+                              'N/A'
+                            )}
                           </td>
 
                           <td>
@@ -1803,30 +1906,61 @@ const UserManagement = () => {
                       <td>
                         <select
                           className="form-select form-select-sm"
-                          value={userItem.role || 'student'}
+                          value={
+                            userItem.primary_rbac_role_slug ||
+                            userItem.role ||
+                            'student'
+                          }
                           onChange={(event) =>
                             handleRoleChange(
                               userItem.id,
                               event.target.value
                             )
                           }
-                          style={{ minWidth: '140px' }}
+                          style={{ minWidth: '160px' }}
                           disabled={
                             userItem.id === user.id ||
                             user?.role !== 'admin'
                           }
                           aria-label={`Role for ${userItem.username}`}
                         >
-                          <option value="student">Student</option>
-                          <option value="academic_staff">
-                            Academic Staff
-                          </option>
-                          <option value="librarian">Librarian</option>
-                          <option value="admin">Admin</option>
-                          <option value="digital_officer">
-                            Digital Officer
-                          </option>
+                          <optgroup label="Built-in Roles">
+                            <option value="student">Student</option>
+                            <option value="academic_staff">
+                              Academic Staff
+                            </option>
+                            <option value="librarian">Librarian</option>
+                            <option value="admin">Admin</option>
+                            <option value="digital_officer">
+                              Digital Officer
+                            </option>
+                          </optgroup>
+                          {rbacRoles.filter((r) => !r.is_system).length > 0 && (
+                            <optgroup label="Custom RBAC Roles">
+                              {rbacRoles
+                                .filter((r) => !r.is_system)
+                                .map((r) => (
+                                  <option key={r.id} value={r.slug}>
+                                    {r.name}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
                         </select>
+                        {Array.isArray(userItem.rbac_roles) &&
+                          userItem.rbac_roles.length > 0 && (
+                            <div className="d-flex flex-wrap gap-1 mt-1">
+                              {userItem.rbac_roles.map((r) => (
+                                <span
+                                  key={r.id}
+                                  className={`badge ${r.is_primary ? 'bg-primary' : 'bg-secondary'}`}
+                                  style={{ fontSize: '0.68rem' }}
+                                >
+                                  {r.name}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                       </td>
 
                       <td>{userItem.department || 'N/A'}</td>
@@ -1887,7 +2021,36 @@ const UserManagement = () => {
                             Edit
                           </button>
 
-                          {/* Deactivate account while preserving history */}
+                          {/* Assign Dynamic RBAC Roles & Dashboard */}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-dark"
+                              onClick={async () => {
+                                setRbacModalUser(userItem);
+                                setRbacSelectedRoleIds([]);
+                                setRbacPrimaryRoleId('');
+                                try {
+                                  const res = await rbacService.getUserEffectiveWorkspace(userItem.id);
+                                  const assignedRoles = res.data?.roles || [];
+                                  const ids = assignedRoles.map((r) => r.id);
+                                  const defaultRoleId = res.data?.default_dashboard?.role;
+                                  setRbacSelectedRoleIds(ids);
+                                  setRbacPrimaryRoleId(
+                                    defaultRoleId ? String(defaultRoleId) : ids[0] ? String(ids[0]) : ''
+                                  );
+                                } catch {
+                                  toast.error('Failed to load user RBAC roles.');
+                                }
+                              }}
+                              title="Assign custom roles and dashboard"
+                            >
+                              <i className="bi bi-shield-check me-1"></i>
+                              Roles
+                            </button>
+                          )}
+
+                          {/* Permanently delete user */}
                           <button
                             type="button"
                             className="btn btn-sm btn-danger"
@@ -1897,7 +2060,7 @@ const UserManagement = () => {
                                 userItem.username
                               )
                             }
-                            title="Deactivate user"
+                            title="Delete user"
                             disabled={
                               userItem.id === user.id ||
                               user?.role !== 'admin'
@@ -1916,6 +2079,122 @@ const UserManagement = () => {
           )}
         </div>
       </div>
+
+      {rbacModalUser && (
+        <div className="modal show d-block" style={{ backgroundColor: 'rgba(15, 23, 42, 0.55)' }} tabIndex="-1">
+          <div className="modal-dialog modal-dialog-centered modal-lg">
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">
+                  <i className="bi bi-shield-check me-2" />
+                  Assign Dynamic Roles &amp; Dashboard — {rbacModalUser.username}
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setRbacModalUser(null)}
+                  aria-label="Close"
+                />
+              </div>
+              <div className="modal-body">
+                <p className="small text-muted mb-3">
+                  Select one or more roles (including custom roles created in RBAC Studio). The primary role determines the user&apos;s default dashboard on login.
+                </p>
+                <div className="row g-2 mb-3">
+                  {rbacRoles.map((r) => {
+                    const checked = rbacSelectedRoleIds.includes(r.id);
+                    return (
+                      <div key={r.id} className="col-12 col-sm-6">
+                        <label className={`border rounded p-2 d-flex align-items-start gap-2 w-100 ${checked ? 'border-primary bg-primary bg-opacity-10' : ''}`} style={{ cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            className="form-check-input mt-1"
+                            checked={checked}
+                            onChange={() => {
+                              setRbacSelectedRoleIds((prev) =>
+                                prev.includes(r.id)
+                                  ? prev.filter((id) => id !== r.id)
+                                  : [...prev, r.id]
+                              );
+                            }}
+                          />
+                          <div>
+                            <div className="fw-semibold small">{r.name}</div>
+                            <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                              {r.category} {r.is_system ? '· System' : '· Custom'}
+                            </div>
+                          </div>
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {rbacSelectedRoleIds.length > 0 && (
+                  <div className="mb-2">
+                    <label className="form-label form-label-sm fw-semibold">
+                      Primary Role (Default Login Dashboard)
+                    </label>
+                    <select
+                      className="form-select form-select-sm"
+                      value={rbacPrimaryRoleId}
+                      onChange={(e) => setRbacPrimaryRoleId(e.target.value)}
+                    >
+                      <option value="">Auto-select</option>
+                      {rbacRoles
+                        .filter((r) => rbacSelectedRoleIds.includes(r.id))
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setRbacModalUser(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={rbacSaving}
+                  onClick={async () => {
+                    if (rbacSelectedRoleIds.length === 0) {
+                      toast.error('Select at least one role.');
+                      return;
+                    }
+                    setRbacSaving(true);
+                    try {
+                      await rbacService.assignUserRoles({
+                        user_id: rbacModalUser.id,
+                        role_ids: rbacSelectedRoleIds,
+                        primary_role_id: Number(
+                          rbacPrimaryRoleId || rbacSelectedRoleIds[0]
+                        ),
+                      });
+                      toast.success(`Updated RBAC roles for ${rbacModalUser.username}.`);
+                      setRbacModalUser(null);
+                      await fetchUsers();
+                    } catch (err) {
+                      toast.error(err.response?.data?.detail || 'Failed to update RBAC roles.');
+                    } finally {
+                      setRbacSaving(false);
+                    }
+                  }}
+                >
+                  {rbacSaving ? 'Saving...' : 'Save Roles'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

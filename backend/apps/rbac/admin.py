@@ -10,6 +10,7 @@ from .models import (
     PageComponent,
     Permission,
     PermissionGroup,
+    RbacCategory,
     Role,
     RolePermission,
     UserRole,
@@ -38,6 +39,7 @@ class PermissionAdmin(admin.ModelAdmin):
 
 
 admin.site.register(ModuleFeature)
+admin.site.register(RbacCategory)
 admin.site.register(PermissionGroup)
 admin.site.register(RolePermission)
 admin.site.register(UserRole)

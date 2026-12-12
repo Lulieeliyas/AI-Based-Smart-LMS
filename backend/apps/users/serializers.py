@@ -98,18 +98,52 @@ class UserSerializer(serializers.ModelSerializer):
 
 class UserListSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
+    rbac_roles = serializers.SerializerMethodField()
+    primary_rbac_role_slug = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             'id', 'username', 'email', 'first_name', 'last_name', 'full_name',
-            'role', 'phone', 'department', 'is_active', 'is_email_verified',
+            'role', 'rbac_roles', 'primary_rbac_role_slug',
+            'phone', 'department', 'is_active', 'is_email_verified',
             'created_at'
         ]
         read_only_fields = ['id', 'created_at']
 
     def get_full_name(self, obj):
         return obj.get_full_name()
+
+    def get_rbac_roles(self, obj):
+        try:
+            assignments = obj.rbac_user_roles.select_related('role').filter(
+                is_active=True, role__is_active=True
+            )
+            return [
+                {
+                    'id': a.role_id,
+                    'name': a.role.name,
+                    'slug': a.role.slug,
+                    'is_primary': a.is_primary,
+                }
+                for a in assignments
+            ]
+        except Exception:
+            return []
+
+    def get_primary_rbac_role_slug(self, obj):
+        try:
+            primary = (
+                obj.rbac_user_roles.select_related('role')
+                .filter(is_active=True, role__is_active=True, is_primary=True)
+                .first()
+                or obj.rbac_user_roles.select_related('role')
+                .filter(is_active=True, role__is_active=True)
+                .first()
+            )
+            return primary.role.slug if primary else ''
+        except Exception:
+            return ''
 
 
 class RegisterSerializer(serializers.ModelSerializer):
@@ -228,7 +262,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         phone = validated_data.pop('phone')
 
         # Identity and role always come from the trusted CSV roster.
-        return User.objects.create_user(
+        user = User.objects.create_user(
             username=username,
             password=password,
             email=email,
@@ -241,6 +275,24 @@ class RegisterSerializer(serializers.ModelSerializer):
             is_email_verified=False,
             is_active=False,
         )
+
+        if getattr(approved_user, 'rbac_role_slug', ''):
+            try:
+                from apps.rbac.models import Role as RbacRole, UserRole as RbacUserRole
+                rbac_role = RbacRole.objects.filter(
+                    slug=approved_user.rbac_role_slug,
+                    is_active=True,
+                ).first()
+                if rbac_role:
+                    RbacUserRole.objects.get_or_create(
+                        user=user,
+                        role=rbac_role,
+                        defaults={'is_primary': True, 'is_active': True},
+                    )
+            except Exception:
+                pass
+
+        return user
 
 
 # class RegisterSerializer(serializers.ModelSerializer):

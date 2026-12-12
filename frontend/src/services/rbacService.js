@@ -8,9 +8,16 @@ const rbacService = {
   getRuntimePage: (slug, preview = false) =>
     apiClient.get(`/rbac/runtime/pages/${slug}/${preview ? '?preview=1' : ''}`),
 
+  // Categories
+  listCategories: (params = {}) => apiClient.get('/rbac/categories/', { params }),
+  createCategory: (data) => apiClient.post('/rbac/categories/', data),
+  updateCategory: (id, data) => apiClient.patch(`/rbac/categories/${id}/`, data),
+  deleteCategory: (id) => apiClient.delete(`/rbac/categories/${id}/`),
+
   // Registry
   getRegistry: () => apiClient.get('/rbac/modules/registry/'),
   listModules: () => apiClient.get('/rbac/modules/'),
+  updateModule: (id, data) => apiClient.patch(`/rbac/modules/${id}/`, data),
   toggleModule: (id, isActive) =>
     apiClient.patch(`/rbac/modules/${id}/`, { is_active: isActive }),
   toggleModuleFeature: (moduleId, featureId) =>

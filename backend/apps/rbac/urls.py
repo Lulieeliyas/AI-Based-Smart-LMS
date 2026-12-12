@@ -9,6 +9,7 @@ from .views import (
     NavigationItemViewSet,
     PermissionGroupViewSet,
     PermissionViewSet,
+    RbacCategoryViewSet,
     RoleViewSet,
     RuntimeDashboardDetailView,
     RuntimePageDetailView,
@@ -18,6 +19,7 @@ from .views import (
 )
 
 router = DefaultRouter()
+router.register(r'categories', RbacCategoryViewSet, basename='rbac-categories')
 router.register(r'roles', RoleViewSet, basename='rbac-roles')
 router.register(r'modules', ModuleViewSet, basename='rbac-modules')
 router.register(r'permissions', PermissionViewSet, basename='rbac-permissions')

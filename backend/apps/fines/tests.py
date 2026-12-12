@@ -1,7 +1,7 @@
 
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
 
 from apps.fines.models import (
     Fine,
@@ -24,7 +24,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.users.models import User
-from apps.books.models import Book
+from apps.books.models import Book, Category
 from apps.borrowing.models import BorrowRecord
 from apps.fines.models import Fine, FineReport
 from apps.notifications.models import Notification
@@ -1284,3 +1284,169 @@ class FineExtensionRequestAPITests(APITestCase):
             status.HTTP_200_OK,
         )
         self.assertEqual(len(response.data), 2)
+
+
+class OverdueLostAndChapaWorkflowTests(APITestCase):
+    def setUp(self):
+        self.student = User.objects.create_user(
+            username="fine_flow_student",
+            email="fine_flow_student@example.com",
+            password="TestPassword123!",
+            role="student",
+            is_active=True,
+            is_email_verified=True,
+        )
+        self.librarian = User.objects.create_user(
+            username="fine_flow_librarian",
+            email="fine_flow_librarian@example.com",
+            password="TestPassword123!",
+            role="librarian",
+            is_active=True,
+            is_email_verified=True,
+        )
+        self.category = Category.objects.create(name="Chapa Flow Category")
+        self.book = Book.objects.create(
+            title="Chapa Flow Book",
+            author="Author Test",
+            isbn="9781234567897",
+            category=self.category,
+            total_copies=1,
+            available_copies=1,
+        )
+
+    def test_overdue_borrow_auto_syncs_fine_and_librarian_can_init_and_verify_chapa(self):
+        borrow = BorrowRecord.objects.create(
+            user=self.student,
+            book=self.book,
+            status=BorrowRecord.Status.ISSUED,
+            issue_date=timezone.localdate() - timedelta(days=10),
+            due_date=timezone.localdate() - timedelta(days=3),
+        )
+
+        self.client.force_authenticate(user=self.librarian)
+        res = self.client.get(reverse("fine-list"))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        borrow.refresh_from_db()
+        self.assertEqual(borrow.status, BorrowRecord.Status.OVERDUE)
+        fine = Fine.objects.filter(overdue_borrow_record=borrow).first()
+        self.assertIsNotNone(fine)
+        self.assertEqual(fine.reason, Fine.Reason.OVERDUE)
+        self.assertGreater(fine.amount, Decimal("0.00"))
+        self.assertEqual(borrow.fine, fine.amount)
+
+        mock_init_resp = MagicMock()
+        mock_init_resp.raise_for_status.return_value = None
+        mock_init_resp.json.return_value = {
+            "status": "success",
+            "message": "Hosted Link",
+            "data": {"checkout_url": "https://checkout.chapa.co/checkout/payment/test123"},
+        }
+
+        with override_settings(CHAPA_SECRET_KEY="CHASECK_TEST-1234567890"):
+            with patch("apps.fines.services.payments.requests.post", return_value=mock_init_resp):
+                init_res = self.client.post(
+                    reverse("fine-payment-initialize"),
+                    {"fine_id": fine.pk},
+                    format="json",
+                )
+
+        self.assertEqual(init_res.status_code, status.HTTP_201_CREATED)
+        tx_ref = init_res.data["tx_ref"]
+        self.assertEqual(
+            init_res.data["checkout_url"],
+            "https://checkout.chapa.co/checkout/payment/test123",
+        )
+
+        mock_verify_resp = MagicMock()
+        mock_verify_resp.raise_for_status.return_value = None
+        mock_verify_resp.json.return_value = {
+            "status": "success",
+            "data": {
+                "status": "success",
+                "tx_ref": tx_ref,
+                "currency": "ETB",
+                "amount": str(fine.amount),
+                "reference": "CHAPA-REF-OVERDUE-1",
+            },
+        }
+
+        with override_settings(CHAPA_SECRET_KEY="CHASECK_TEST-1234567890"):
+            with patch("apps.fines.services.payments.requests.get", return_value=mock_verify_resp):
+                verify_res = self.client.post(
+                    reverse("fine-payment-verify"),
+                    {"tx_ref": tx_ref},
+                    format="json",
+                )
+
+        self.assertEqual(verify_res.status_code, status.HTTP_200_OK)
+        fine.refresh_from_db()
+        self.assertEqual(fine.status, Fine.Status.PAID)
+        borrow.refresh_from_db()
+        self.assertEqual(borrow.fine, Decimal("0.00"))
+
+    def test_lost_book_fine_and_chapa_settlement_closes_borrow_without_restocking(self):
+        borrow = BorrowRecord.objects.create(
+            user=self.student,
+            book=self.book,
+            status=BorrowRecord.Status.ISSUED,
+            issue_date=timezone.localdate() - timedelta(days=5),
+            due_date=timezone.localdate() + timedelta(days=5),
+        )
+
+        self.client.force_authenticate(user=self.librarian)
+        create_res = self.client.post(
+            reverse("fine-create"),
+            {
+                "borrow_record": borrow.pk,
+                "reason": Fine.Reason.LOST,
+                "amount": "500.00",
+                "description": "Book reported lost by member.",
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+
+        borrow.refresh_from_db()
+        self.assertEqual(borrow.damage_status, BorrowRecord.DamageStatus.LOST)
+        self.assertEqual(borrow.status, BorrowRecord.Status.AWAITING_PAYMENT)
+
+        fine = Fine.objects.get(pk=create_res.data["id"])
+        payment = FinePayment.objects.create(
+            fine=fine,
+            user=self.student,
+            amount=Decimal("500.00"),
+            currency="ETB",
+            provider=FinePayment.Provider.CHAPA,
+            tx_ref="LMS-FINE-LOST-TEST-1",
+            status=FinePayment.Status.PENDING,
+        )
+
+        mock_verify_resp = MagicMock()
+        mock_verify_resp.raise_for_status.return_value = None
+        mock_verify_resp.json.return_value = {
+            "status": "success",
+            "data": {
+                "status": "success",
+                "tx_ref": payment.tx_ref,
+                "currency": "ETB",
+                "amount": "500.00",
+                "reference": "CHAPA-REF-LOST-1",
+            },
+        }
+
+        with override_settings(CHAPA_SECRET_KEY="CHASECK_TEST-1234567890"):
+            with patch("apps.fines.services.payments.requests.get", return_value=mock_verify_resp):
+                verify_res = self.client.post(
+                    reverse("fine-payment-verify"),
+                    {"tx_ref": payment.tx_ref},
+                    format="json",
+                )
+
+        self.assertEqual(verify_res.status_code, status.HTTP_200_OK)
+        fine.refresh_from_db()
+        borrow.refresh_from_db()
+        self.book.refresh_from_db()
+        self.assertEqual(fine.status, Fine.Status.PAID)
+        self.assertEqual(borrow.status, BorrowRecord.Status.RETURNED)
+        self.assertEqual(self.book.available_copies, 1)

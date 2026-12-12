@@ -3,6 +3,176 @@ import { toast } from 'react-toastify';
 import rbacService from '../../../services/rbacService';
 import WidgetRenderer from '../../../components/rbac/WidgetRenderer';
 
+const STARTER_TEMPLATES = {
+  graphic_design: {
+    label: 'Graphic Design Studio (Drawing, Uploads, Platforms, Team Chat)',
+    widgets: (title) => [
+      {
+        widget_type: 'custom_banner',
+        title: `${title || 'Graphic Design'} Studio`,
+        column_span: 12,
+        config: {
+          subtitle: 'Create artwork with the interactive drawing canvas, upload designs, connect external platforms, and chat with your team.',
+        },
+      },
+      {
+        widget_type: 'drawing_canvas',
+        title: 'Interactive Drawing & Design Studio',
+        column_span: 12,
+        config: { module_key: 'workspace', record_type: 'design' },
+      },
+      {
+        widget_type: 'platform_links',
+        title: 'Connected Design Platforms & Tools',
+        column_span: 6,
+        config: {
+          platforms: [
+            { name: 'Canva', url: 'https://www.canva.com', icon: 'bi-palette' },
+            { name: 'Figma', url: 'https://www.figma.com', icon: 'bi-vector-pen' },
+            { name: 'Adobe Express', url: 'https://express.adobe.com', icon: 'bi-brush' },
+            { name: 'Google Drive', url: 'https://drive.google.com', icon: 'bi-cloud' },
+            { name: 'Digital Library', url: '/digital', icon: 'bi-file-earmark-pdf' },
+            { name: 'Book Catalog', url: '/books', icon: 'bi-book' },
+          ],
+        },
+      },
+      {
+        widget_type: 'team_chat',
+        title: 'Design Team Chat & Feedback',
+        column_span: 6,
+        config: { module_key: 'workspace', record_type: 'chat_message' },
+      },
+      {
+        widget_type: 'submission_form',
+        title: 'Upload Design Files & Assets',
+        column_span: 6,
+        config: { module_key: 'workspace', record_type: 'design', allow_file_upload: true },
+      },
+      {
+        widget_type: 'data_table',
+        title: 'Design Projects & Saved Sketches',
+        column_span: 6,
+        config: { source: 'workspace', module_key: 'workspace', limit: 10 },
+      },
+    ],
+  },
+  finance: {
+    label: 'Finance & Payments (Fines, Receipts, Approvals, Reports)',
+    widgets: (title) => [
+      {
+        widget_type: 'custom_banner',
+        title: `${title || 'Finance & Payments'} Workspace`,
+        column_span: 12,
+        config: { subtitle: 'Manage fine records, verify payment receipts, review approvals, and generate financial reports.' },
+      },
+      {
+        widget_type: 'platform_links',
+        title: 'Finance & Payment Tools',
+        column_span: 6,
+        config: {
+          platforms: [
+            { name: 'Fines & Payments', url: '/fines', icon: 'bi-cash-coin' },
+            { name: 'Reports & Analytics', url: '/reports', icon: 'bi-bar-chart' },
+            { name: 'Notifications', url: '/notifications', icon: 'bi-bell' },
+          ],
+        },
+      },
+      {
+        widget_type: 'team_chat',
+        title: 'Finance Team Chat',
+        column_span: 6,
+        config: { module_key: 'workspace', record_type: 'chat_message' },
+      },
+      {
+        widget_type: 'stats_card',
+        title: 'Finance Workspace Summary',
+        column_span: 6,
+        config: { source: 'workspace', module_key: 'workspace' },
+      },
+      {
+        widget_type: 'approvals_widget',
+        title: 'Pending Financial Approvals',
+        column_span: 6,
+        config: { source: 'workspace', module_key: 'workspace' },
+      },
+    ],
+  },
+  operations: {
+    label: 'Operations & Tasks (KPIs, Tasks, Forms, Chat)',
+    widgets: (title) => [
+      {
+        widget_type: 'custom_banner',
+        title: `${title || 'Operations'} Workspace`,
+        column_span: 12,
+        config: { subtitle: 'Track assigned tasks, submit deliverables, and collaborate with your team.' },
+      },
+      {
+        widget_type: 'stats_card',
+        title: 'Overview Metrics',
+        column_span: 6,
+        config: { source: 'workspace', module_key: 'workspace' },
+      },
+      {
+        widget_type: 'tasks_widget',
+        title: 'Tasks & Assignments',
+        column_span: 6,
+        config: { module_key: 'workspace', record_type: 'task' },
+      },
+      {
+        widget_type: 'team_chat',
+        title: 'Team Chat',
+        column_span: 6,
+        config: { module_key: 'workspace', record_type: 'chat_message' },
+      },
+      {
+        widget_type: 'notifications',
+        title: 'Recent Notifications',
+        column_span: 6,
+        config: { limit: 5 },
+      },
+    ],
+  },
+  standard: {
+    label: 'Standard Role Workspace (Overview, Tasks, Forms, Chat)',
+    widgets: (title) => [
+      {
+        widget_type: 'custom_banner',
+        title: `${title || 'Role'} Workspace`,
+        column_span: 12,
+        config: { subtitle: 'Your role-specific workspace with live tools, tasks, team chat, and quick links.' },
+      },
+      {
+        widget_type: 'stats_card',
+        title: 'Workspace Overview',
+        column_span: 6,
+        config: { source: 'workspace', module_key: 'workspace' },
+      },
+      {
+        widget_type: 'notifications',
+        title: 'Notifications',
+        column_span: 6,
+        config: { limit: 5 },
+      },
+      {
+        widget_type: 'submission_form',
+        title: 'Submit Work / Upload File',
+        column_span: 6,
+        config: { module_key: 'workspace', record_type: 'item', allow_file_upload: true },
+      },
+      {
+        widget_type: 'team_chat',
+        title: 'Team Chat & Collaboration',
+        column_span: 6,
+        config: { module_key: 'workspace', record_type: 'chat_message' },
+      },
+    ],
+  },
+  blank: {
+    label: 'Blank Canvas (Add widgets manually)',
+    widgets: () => [],
+  },
+};
+
 const DashboardBuilderTab = ({
   dashboards,
   roles,
@@ -19,6 +189,7 @@ const DashboardBuilderTab = ({
     description: '',
     role: '',
     layout_type: 'grid',
+    preset: 'standard',
     is_default: true,
     is_published: true,
   });
@@ -57,13 +228,31 @@ const DashboardBuilderTab = ({
     e.preventDefault();
     if (!createForm.name.trim()) return;
     try {
+      const { preset, ...payload } = createForm;
       const res = await rbacService.createDashboard({
-        ...createForm,
+        ...payload,
         name: createForm.name.trim(),
         title: createForm.title.trim() || createForm.name.trim(),
         role: createForm.role ? Number(createForm.role) : null,
       });
-      toast.success(`Dashboard "${res.data.name}" created.`);
+
+      const template = STARTER_TEMPLATES[preset];
+      const starterWidgets = template ? template.widgets(res.data.title || res.data.name) : [];
+      if (starterWidgets.length > 0) {
+        await rbacService.saveDashboardLayout(res.data.id, {
+          layout_type: res.data.layout_type,
+          is_default: res.data.is_default,
+          widgets: starterWidgets.map((w, idx) => ({
+            ...w,
+            section: 'main',
+            row_span: 1,
+            order: idx,
+            is_visible: true,
+          })),
+        });
+      }
+
+      toast.success(`Dashboard "${res.data.name}" created with ${starterWidgets.length} widgets.`);
       setShowCreate(false);
       setCreateForm({
         name: '',
@@ -71,6 +260,7 @@ const DashboardBuilderTab = ({
         description: '',
         role: '',
         layout_type: 'grid',
+        preset: 'standard',
         is_default: true,
         is_published: true,
       });
@@ -79,6 +269,25 @@ const DashboardBuilderTab = ({
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to create dashboard.');
     }
+  };
+
+  const applyStarterTemplate = (presetKey) => {
+    const tpl = STARTER_TEMPLATES[presetKey];
+    if (!tpl || !selectedDash) return;
+    const starter = tpl.widgets(selectedDash.title || selectedDash.name).map((w, idx) => ({
+      id: `temp-${Date.now()}-${idx}-${Math.random()}`,
+      widget_type: w.widget_type,
+      title: w.title,
+      section: 'main',
+      column_span: w.column_span || 6,
+      row_span: 1,
+      order: idx,
+      config: { ...(w.config || {}) },
+      required_permission: '',
+      is_visible: true,
+    }));
+    setWidgets(starter);
+    toast.info(`Loaded "${presetKey.replace('_', ' ')}" starter widgets. Click "Save Layout" to apply!`);
   };
 
   const addWidget = (libItem) => {
@@ -304,7 +513,17 @@ const DashboardBuilderTab = ({
                   className="form-control form-control-sm"
                   placeholder="e.g., Graphic Designer Studio"
                   value={createForm.name}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const lower = val.toLowerCase();
+                    let nextPreset = createForm.preset;
+                    if (lower.includes('design') || lower.includes('graphic')) {
+                      nextPreset = 'graphic_design';
+                    } else if (lower.includes('finance') || lower.includes('payment')) {
+                      nextPreset = 'finance';
+                    }
+                    setCreateForm((p) => ({ ...p, name: val, preset: nextPreset }));
+                  }}
                   required
                 />
               </div>
@@ -322,15 +541,15 @@ const DashboardBuilderTab = ({
                 </select>
               </div>
               <div className="col-md-4">
-                <label className="form-label small fw-semibold">Layout</label>
+                <label className="form-label small fw-semibold">Starter Template</label>
                 <select
                   className="form-select form-select-sm"
-                  value={createForm.layout_type}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, layout_type: e.target.value }))}
+                  value={createForm.preset}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, preset: e.target.value }))}
                 >
-                  <option value="grid">Responsive Grid</option>
-                  <option value="columns">Multi-Column</option>
-                  <option value="tabs">Tabbed Sections</option>
+                  {Object.entries(STARTER_TEMPLATES).map(([key, tpl]) => (
+                    <option key={key} value={key}>{tpl.label}</option>
+                  ))}
                 </select>
               </div>
               <div className="col-md-8">
@@ -482,7 +701,39 @@ const DashboardBuilderTab = ({
               <div className="card-body">
                 {widgets.length === 0 ? (
                   <div className="text-center py-5 border border-dashed rounded text-muted">
-                    Drag widgets here or click "+ Add" from the Widget Library.
+                    <p className="mb-3">
+                      Drag widgets here, click &quot;+ Add&quot; from the Widget Library, or load a ready-made starter template:
+                    </p>
+                    <div className="d-flex flex-wrap justify-content-center gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-primary"
+                        onClick={() => applyStarterTemplate('graphic_design')}
+                      >
+                        <i className="bi bi-palette me-1" /> Graphic Design Studio
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-success"
+                        onClick={() => applyStarterTemplate('finance')}
+                      >
+                        <i className="bi bi-cash-coin me-1" /> Finance &amp; Payments
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-info"
+                        onClick={() => applyStarterTemplate('operations')}
+                      >
+                        <i className="bi bi-list-task me-1" /> Operations &amp; Tasks
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={() => applyStarterTemplate('standard')}
+                      >
+                        <i className="bi bi-grid me-1" /> Standard Workspace
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="row g-3">

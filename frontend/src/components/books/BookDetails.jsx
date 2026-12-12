@@ -163,14 +163,19 @@ const BookDetails = () => {
   };
 
   // Called after a borrowing request is successfully submitted
-  const handleBorrowSuccess = async () => {
+  const handleBorrowSuccess = async (result) => {
     setShowBorrowModal(false);
 
-    setSuccess(
-      'Your borrowing request has been submitted. Waiting for librarian approval.'
-    );
-
-    toast.success('Borrow request submitted successfully!');
+    if (result?.queued) {
+      setSuccess(
+        result.detail ||
+          `Book is currently borrowed. You are #${result.position || 1} in the waitlist and will borrow it automatically when returned.`
+      );
+    } else {
+      setSuccess(
+        'Book borrowed successfully! You can view it in My Borrowings.'
+      );
+    }
 
     await Promise.all([
       fetchBookDetails(),
@@ -262,7 +267,7 @@ const BookDetails = () => {
   const isPublicBook = book.access_type === 'public';
 
   const canUserBorrow =
-    isLoggedIn && isAvailable && canBorrow && !checkingBorrowStatus && !isPublicBook;
+    isLoggedIn && canBorrow && !checkingBorrowStatus && !isPublicBook;
 
   const averageRating = Number(
     book.average_rating ?? book.average_score ?? 0
@@ -504,7 +509,7 @@ const BookDetails = () => {
                     ) : (
                       <>
                         <i className="bi bi-book me-2"></i>
-                        Borrow Book
+                        {isAvailable ? 'Borrow Book Online' : 'Join Waitlist (Auto-Borrow)'}
                       </>
                     )}
                   </button>
@@ -520,7 +525,7 @@ const BookDetails = () => {
                   </Link>
                 )}
 
-                {!isAvailable && (
+                {!isAvailable && !isLoggedIn && (
                   <button
                     type="button"
                     className="btn btn-secondary btn-lg"

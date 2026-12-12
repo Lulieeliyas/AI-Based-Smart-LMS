@@ -8,7 +8,17 @@ const borrowingService = {
   // --- User Endpoints ---
   getMyBorrowings: () => apiClient.get(`${BASE_URL}/`),
   canBorrow: () => apiClient.get(`${BASE_URL}/can-borrow/`),
-  borrowBook: (bookId, borrowData = {}) => apiClient.post(`${BASE_URL}/issue/`, { ...borrowData, book_id: bookId }),
+  borrowBook: (bookId, borrowData = {}) => {
+    if (borrowData instanceof FormData) {
+      if (!borrowData.has('book_id')) borrowData.append('book_id', bookId);
+      return apiClient.post(`${BASE_URL}/issue/`, borrowData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+    }
+    return apiClient.post(`${BASE_URL}/issue/`, { ...borrowData, book_id: bookId });
+  },
+  getMyWaitlist: () => apiClient.get(`${BASE_URL}/my-waitlist/`),
+  cancelWaitlist: (waitlistId) => apiClient.post(`${BASE_URL}/${waitlistId}/cancel-waitlist/`),
   returnBook: (borrowingId) => apiClient.post(`${BASE_URL}/${borrowingId}/return/`),
   getBorrowingDetail: (borrowingId) => apiClient.get(`${BASE_URL}/${borrowingId}/`),
   getBorrowingHistory: (borrowingId) => apiClient.get(`${BASE_URL}/${borrowingId}/`),

@@ -8,10 +8,25 @@ from django.utils import timezone
 from apps.books.models import Book
 from apps.users.models import AuthorizedUser
 from apps.notifications.models import Notification
-from apps.notifications.services import NotificationService
+from apps.notifications.services import NotificationService, send_email_and_sms_alert
 from apps.fines.models import Fine, FinePayment
 
-from .models import BorrowRecord
+from .models import BorrowRecord, BookWaitlist
+
+
+def _user_has_active_borrow(user):
+    """Return True if the user already has any unreturned/active borrowing record."""
+    return BorrowRecord.objects.filter(
+        user=user,
+        status__in=[
+            BorrowRecord.Status.PENDING,
+            BorrowRecord.Status.ISSUED,
+            BorrowRecord.Status.OVERDUE,
+            BorrowRecord.Status.RETURN_REQUESTED,
+            BorrowRecord.Status.AWAITING_PAYMENT,
+            BorrowRecord.Status.READY_TO_RETURN,
+        ],
+    ).exists()
 
 
 # ==========================================
@@ -154,6 +169,153 @@ def issue_book(user, book_id):
     )
     NotificationService.notify_librarians_borrow_event(record, event="requested")
     return record
+
+
+@transaction.atomic
+def online_borrow_book(
+    user,
+    book_id,
+    *,
+    full_name="",
+    id_number="",
+    email="",
+    phone="",
+    selfie_photo=None,
+    id_photo=None,
+    require_identity=True,
+):
+    """
+    Self-service online borrowing:
+    - Enforces single-book limit (cannot borrow another book until current one is returned).
+    - Requires identity details + selfie photo + ID photo.
+    - If book is available: borrows immediately (ISSUED) without librarian approval.
+    - If book is unavailable: places user in BookWaitlist queue to auto-borrow on return.
+    """
+    if not user.is_approved_member():
+        raise ValueError("Your account is not approved to borrow books.")
+
+    if _user_has_active_borrow(user):
+        raise ValueError(
+            "You already have an active borrowed book. Please return it before borrowing another book."
+        )
+
+    clean_id = (id_number or getattr(user, "student_id", "") or "").strip()
+    clean_email = (email or getattr(user, "email", "") or "").strip()
+    clean_phone = (phone or getattr(user, "phone", "") or "").strip()
+    clean_name = (full_name or user.get_full_name() or user.username).strip()
+
+    if require_identity:
+        if not clean_id or not clean_email or not clean_phone:
+            raise ValueError("ID number, email, and phone number are required to borrow online.")
+        if not selfie_photo or not id_photo:
+            raise ValueError("Both selfie photo and ID photo are required to borrow online.")
+
+    try:
+        book = Book.objects.select_for_update().get(id=book_id)
+    except Book.DoesNotExist:
+        raise ValueError("Book not found.")
+
+    if getattr(book, "access_type", None) == Book.AccessType.PUBLIC:
+        raise ValueError("Public open access books are for online reading only and cannot be borrowed.")
+
+    book_code = (getattr(book, "isbn", "") or f"BK-{book.id}").strip()
+
+    # Keep user's profile identity fields synced when missing
+    user_updates = []
+    if clean_id and not getattr(user, "student_id", ""):
+        user.student_id = clean_id
+        user_updates.append("student_id")
+    if clean_phone and not getattr(user, "phone", ""):
+        user.phone = clean_phone
+        user_updates.append("phone")
+    if user_updates:
+        user.save(update_fields=user_updates)
+
+    if book.available_copies > 0:
+        days = get_borrowing_period(user)
+        today = timezone.localdate()
+        due_date = today + timedelta(days=days)
+
+        book.available_copies -= 1
+        book.save(update_fields=["available_copies"])
+
+        record = BorrowRecord.objects.create(
+            user=user,
+            book=book,
+            due_date=due_date,
+            status=BorrowRecord.Status.ISSUED,
+            borrow_mode=BorrowRecord.BorrowMode.ONLINE,
+            borrower_full_name=clean_name,
+            borrower_id_number=clean_id,
+            borrower_email=clean_email,
+            borrower_phone=clean_phone,
+            book_code=book_code,
+            selfie_photo=selfie_photo,
+            id_photo=id_photo,
+        )
+
+        msg = f"You have borrowed '{book.title}' online. Due date: {due_date}."
+        _notify(
+            user,
+            "Book Borrowed Online",
+            msg,
+            notif_type="borrow_activity",
+            link=f"/borrowings?borrow_id={record.id}",
+            data={
+                "borrow_id": record.id,
+                "book_id": book.id,
+                "due_date": str(due_date),
+            },
+        )
+        send_email_and_sms_alert(
+            user,
+            subject=f"Book Borrowed: {book.title}",
+            message=msg,
+            email_override=clean_email,
+            phone_override=clean_phone,
+        )
+        return {"queued": False, "record": record}
+
+    # Book is currently unavailable -> add to waitlist queue
+    existing_wait = BookWaitlist.objects.filter(
+        user=user,
+        book=book,
+        status=BookWaitlist.Status.WAITING,
+    ).first()
+    if existing_wait:
+        position = BookWaitlist.objects.filter(
+            book=book,
+            status=BookWaitlist.Status.WAITING,
+            created_at__lte=existing_wait.created_at,
+        ).count()
+        return {"queued": True, "waitlist": existing_wait, "position": position}
+
+    waitlist = BookWaitlist.objects.create(
+        user=user,
+        book=book,
+        borrower_full_name=clean_name,
+        borrower_id_number=clean_id,
+        borrower_email=clean_email,
+        borrower_phone=clean_phone,
+        selfie_photo=selfie_photo,
+        id_photo=id_photo,
+        status=BookWaitlist.Status.WAITING,
+    )
+    position = BookWaitlist.objects.filter(
+        book=book,
+        status=BookWaitlist.Status.WAITING,
+        created_at__lte=waitlist.created_at,
+    ).count()
+
+    _notify(
+        user,
+        "Added to Book Waitlist",
+        f"'{book.title}' is currently borrowed. You are #{position} in the waitlist and will borrow it automatically once returned.",
+        notif_type="borrow_activity",
+        link=f"/books/{book.id}",
+        data={"book_id": book.id, "waitlist_id": waitlist.id, "position": position},
+    )
+    return {"queued": True, "waitlist": waitlist, "position": position}
 
 
 # LIBRARIAN: APPROVE A BORROWING REQUEST
@@ -619,8 +781,14 @@ def verify_fine_payment(
     fine.status = Fine.Status.PAID
     fine.save(update_fields=["paid_amount", "status", "updated_at"])
 
-    record.status = BorrowRecord.Status.READY_TO_RETURN
-    record.save(update_fields=["status"])
+    if record.damage_status == BorrowRecord.DamageStatus.LOST or fine.reason == Fine.Reason.LOST:
+        record.status = BorrowRecord.Status.RETURNED
+        record.return_date = timezone.localdate()
+        record.return_confirmed_by = librarian
+        record.save(update_fields=["status", "return_date", "return_confirmed_by"])
+    else:
+        record.status = BorrowRecord.Status.READY_TO_RETURN
+        record.save(update_fields=["status"])
 
     _notify(
         record.user,
@@ -692,10 +860,49 @@ def finalize_return(record_id, librarian):
 
     # A lost book must not be added back to available inventory.
     became_available = False
+    auto_issued_waitlist = None
     if record.damage_status != BorrowRecord.DamageStatus.LOST:
         became_available = record.book.available_copies == 0
         record.book.available_copies += 1
         record.book.save(update_fields=["available_copies"])
+
+        # Auto-issue immediately to the first eligible waiting user in BookWaitlist
+        waiting_entries = BookWaitlist.objects.select_for_update().select_related("user").filter(
+            book=record.book,
+            status=BookWaitlist.Status.WAITING,
+        ).order_by("created_at")
+
+        for entry in waiting_entries:
+            if not entry.user.is_approved_member() or _user_has_active_borrow(entry.user):
+                continue
+            if record.book.available_copies <= 0:
+                break
+
+            days = get_borrowing_period(entry.user)
+            due_date = timezone.localdate() + timedelta(days=days)
+            record.book.available_copies -= 1
+            record.book.save(update_fields=["available_copies"])
+            became_available = False
+
+            new_borrow = BorrowRecord.objects.create(
+                user=entry.user,
+                book=record.book,
+                due_date=due_date,
+                status=BorrowRecord.Status.ISSUED,
+                borrow_mode=BorrowRecord.BorrowMode.ONLINE,
+                borrower_full_name=entry.borrower_full_name or entry.user.get_full_name() or entry.user.username,
+                borrower_id_number=entry.borrower_id_number or getattr(entry.user, "student_id", ""),
+                borrower_email=entry.borrower_email or entry.user.email,
+                borrower_phone=entry.borrower_phone or getattr(entry.user, "phone", ""),
+                book_code=(getattr(record.book, "isbn", "") or f"BK-{record.book.id}"),
+                selfie_photo=entry.selfie_photo,
+                id_photo=entry.id_photo,
+            )
+            entry.status = BookWaitlist.Status.FULFILLED
+            entry.fulfilled_at = timezone.now()
+            entry.save(update_fields=["status", "fulfilled_at"])
+            auto_issued_waitlist = (entry, new_borrow)
+            break
 
     _notify(
         record.user,
@@ -713,6 +920,29 @@ def finalize_return(record_id, librarian):
         },
     )
 
+    if auto_issued_waitlist:
+        wait_entry, new_borrow = auto_issued_waitlist
+        wait_msg = (
+            f"Good news! '{record.book.title}' was returned and has been automatically issued to you from the waitlist. "
+            f"Due date: {new_borrow.due_date}."
+        )
+        _notify(
+            wait_entry.user,
+            "Book Automatically Borrowed from Waitlist",
+            wait_msg,
+            notif_type="borrow_activity",
+            link=f"/borrowings?borrow_id={new_borrow.id}",
+            priority="high",
+            data={"borrow_id": new_borrow.id, "book_id": record.book_id},
+        )
+        send_email_and_sms_alert(
+            wait_entry.user,
+            subject=f"Book Issued from Waitlist: {record.book.title}",
+            message=wait_msg,
+            email_override=wait_entry.borrower_email,
+            phone_override=wait_entry.borrower_phone,
+        )
+
     if became_available:
         NotificationService.notify_members_book_available(
             record.book,
@@ -727,7 +957,18 @@ def finalize_return(record_id, librarian):
 # ==========================================
 
 @transaction.atomic
-def librarian_direct_issue(librarian, target_user, book_id, custom_due_date=None, due_days=None):
+def librarian_direct_issue(
+    librarian,
+    target_user,
+    book_id,
+    custom_due_date=None,
+    due_days=None,
+    full_name="",
+    id_number="",
+    email="",
+    phone="",
+    book_code="",
+):
     """
     Direct in-person physical issue by a librarian or admin.
     Immediately assigns the book to the target user and sets status to ISSUED.
@@ -764,6 +1005,12 @@ def librarian_direct_issue(librarian, target_user, book_id, custom_due_date=None
     book.available_copies -= 1
     book.save(update_fields=["available_copies"])
 
+    resolved_name = (full_name or target_user.get_full_name() or target_user.username).strip()
+    resolved_id = (id_number or getattr(target_user, "student_id", "") or "").strip()
+    resolved_email = (email or getattr(target_user, "email", "") or "").strip()
+    resolved_phone = (phone or getattr(target_user, "phone", "") or "").strip()
+    resolved_code = (book_code or getattr(book, "isbn", "") or f"BK-{book.id}").strip()
+
     record = BorrowRecord.objects.create(
         user=target_user,
         book=book,
@@ -771,6 +1018,12 @@ def librarian_direct_issue(librarian, target_user, book_id, custom_due_date=None
         due_date=due_date,
         status=BorrowRecord.Status.ISSUED,
         issued_by=librarian,
+        borrow_mode=BorrowRecord.BorrowMode.PHYSICAL,
+        borrower_full_name=resolved_name,
+        borrower_id_number=resolved_id,
+        borrower_email=resolved_email,
+        borrower_phone=resolved_phone,
+        book_code=resolved_code,
     )
 
     _notify(
@@ -848,32 +1101,87 @@ def renew_borrowing(record_id, user_or_staff, extra_days=14):
 def mark_overdue_records():
     today = timezone.localdate()
 
-    overdue_records = BorrowRecord.objects.filter(
-        status__in=[
-            BorrowRecord.Status.ISSUED,
-            BorrowRecord.Status.OVERDUE,
-        ],
-        due_date__lt=today,
+    overdue_records = (
+        BorrowRecord.objects.select_for_update()
+        .select_related("book", "user")
+        .filter(
+            status__in=[
+                BorrowRecord.Status.ISSUED,
+                BorrowRecord.Status.OVERDUE,
+            ],
+            due_date__lt=today,
+        )
     )
 
     count = 0
 
     for record in overdue_records:
-        days_late = (today - record.due_date).days
+        overdue_amount = calculate_overdue_fine(record.due_date, today)
+        existing_fine = (
+            Fine.objects.select_for_update()
+            .filter(overdue_borrow_record=record)
+            .first()
+        )
 
+        if existing_fine is None and overdue_amount > Decimal("0.00"):
+            Fine.objects.create(
+                user=record.user,
+                borrow_record=record,
+                overdue_borrow_record=record,
+                reason=Fine.Reason.OVERDUE,
+                description=(
+                    f"Overdue fine for '{record.book.title}' "
+                    f"(Due: {record.due_date})."
+                ),
+                amount=overdue_amount,
+                paid_amount=Decimal("0.00"),
+                status=Fine.Status.UNPAID,
+                payment_due_date=today + timedelta(days=7),
+            )
+            synced_fine_balance = overdue_amount
+        elif existing_fine is not None:
+            if existing_fine.status not in (Fine.Status.PAID, Fine.Status.WAIVED):
+                if overdue_amount > existing_fine.amount:
+                    existing_fine.amount = overdue_amount
+                    existing_fine.status = (
+                        Fine.Status.PARTIALLY_PAID
+                        if existing_fine.paid_amount > Decimal("0.00")
+                        else Fine.Status.UNPAID
+                    )
+                    existing_fine.save(update_fields=["amount", "status", "updated_at"])
+                synced_fine_balance = existing_fine.outstanding_balance
+            else:
+                synced_fine_balance = Decimal("0.00")
+        else:
+            synced_fine_balance = overdue_amount
+
+        was_issued = record.status == BorrowRecord.Status.ISSUED
         record.status = BorrowRecord.Status.OVERDUE
+        record.fine = synced_fine_balance
+        record.save(update_fields=["status", "fine"])
 
-        record.fine = (
-            Decimal(days_late)
-            * Decimal(str(settings.FINE_PER_DAY))
-        )
-
-        record.save(
-            update_fields=[
-                "status",
-                "fine",
-            ]
-        )
+        if was_issued:
+            overdue_msg = (
+                f"Overdue Alert: Your borrowed book '{record.book.title}' "
+                f"was due on {record.due_date}. An overdue fine has started (ETB {synced_fine_balance}). "
+                f"Please return it promptly."
+            )
+            _notify(
+                record.user,
+                "Book Overdue & Fine Started",
+                overdue_msg,
+                notif_type="overdue",
+                link=f"/borrowings?borrow_id={record.id}",
+                priority="urgent",
+                data={"borrow_id": record.id, "book_id": record.book_id, "fine": str(synced_fine_balance)},
+            )
+            send_email_and_sms_alert(
+                record.user,
+                subject=f"Overdue Book Alert: {record.book.title}",
+                message=overdue_msg,
+                email_override=getattr(record, "borrower_email", ""),
+                phone_override=getattr(record, "borrower_phone", ""),
+            )
 
         count += 1
 

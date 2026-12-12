@@ -4,15 +4,16 @@ from django.db.models import Q, Sum, Count
 from django.db.models.functions import TruncMonth
 from rest_framework import viewsets, permissions
 from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from django.contrib.auth import get_user_model
 
-from .models import BorrowRecord
-from .serializers import BorrowRecordSerializer
+from .models import BorrowRecord, BookWaitlist
+from .serializers import BorrowRecordSerializer, BookWaitlistSerializer
 from .services import (
-    issue_book, approve_borrow, reject_borrow, request_return,
+    issue_book, online_borrow_book, approve_borrow, reject_borrow, request_return,
     inspect_return, verify_fine_payment, finalize_return,
-    librarian_direct_issue, renew_borrowing,
+    librarian_direct_issue, renew_borrowing, mark_overdue_records, _user_has_active_borrow,
 )
 from apps.fines.models import Fine, FinePayment
 from apps.users.permissions import user_has_module_access
@@ -33,6 +34,7 @@ class IsLibrarianOrAdmin(permissions.BasePermission):
 class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = BorrowRecordSerializer
     permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_queryset(self):
         user = self.request.user
@@ -53,18 +55,6 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         ):
             return qs
 
-        from apps.users.models import ExternalDashboardMember
-        if (
-            user.role not in ("admin", "digital_officer")
-            and not user.is_superuser
-            and ExternalDashboardMember.objects.filter(user=user).exists()
-            and (
-                user_has_module_access(user, "circulation")
-                or user_has_module_access(user, "overdue_fines")
-            )
-        ):
-            return qs
-
         return qs.filter(user=user)
 
     def staff_only(self, request):
@@ -80,16 +70,22 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
     def can_borrow(self, request):
         user = request.user
         approved = user.is_approved_member()
-        within_limit = user.can_borrow()
+        has_active = _user_has_active_borrow(user)
+        eligible = approved and not has_active
         return Response({
-            "can_borrow": approved and within_limit,
+            "can_borrow": eligible,
             "is_approved_member": approved,
+            "has_active_borrow": has_active,
             "active_borrowings_count": user.get_active_borrowings_count(),
-            "max_books_allowed": user.max_books_allowed,
+            "max_books_allowed": 1,
             "message": (
-                "You are eligible to borrow books."
-                if approved and within_limit
-                else "Your account is not currently eligible to borrow."
+                "You are eligible to borrow a book."
+                if eligible
+                else (
+                    "You already have an active borrowed book. Return it before borrowing another."
+                    if has_active
+                    else "Your account is not currently eligible to borrow."
+                )
             ),
         })
 
@@ -128,50 +124,146 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         is_staff = request.user.role in ("librarian", "admin", "digital_officer")
         try:
             if is_staff and (user_id or direct_issue):
-                target_user = request.user
-                if user_id:
-                    try:
-                        target_user = User.objects.get(id=int(user_id))
-                    except User.DoesNotExist:
-                        return Response({"detail": "Selected member was not found."}, status=404)
+                target_user = self._resolve_physical_borrower(request)
                 record = librarian_direct_issue(
                     librarian=request.user,
                     target_user=target_user,
                     book_id=int(book_id),
                     custom_due_date=due_date,
                     due_days=due_days,
+                    full_name=request.data.get("full_name", ""),
+                    id_number=request.data.get("id_number", ""),
+                    email=request.data.get("email", ""),
+                    phone=request.data.get("phone", ""),
+                    book_code=request.data.get("book_code", ""),
                 )
-            else:
-                record = issue_book(request.user, int(book_id))
+                return Response(self.get_serializer(record).data, status=201)
+
+            result = online_borrow_book(
+                request.user,
+                int(book_id),
+                full_name=request.data.get("full_name", ""),
+                id_number=request.data.get("id_number", ""),
+                email=request.data.get("email", ""),
+                phone=request.data.get("phone", ""),
+                selfie_photo=request.FILES.get("selfie_photo"),
+                id_photo=request.FILES.get("id_photo"),
+                require_identity=True,
+            )
+            if result["queued"]:
+                return Response(
+                    {
+                        "queued": True,
+                        "position": result["position"],
+                        "waitlist": BookWaitlistSerializer(result["waitlist"]).data,
+                        "detail": (
+                            f"Book is currently unavailable. You are #{result['position']} "
+                            "in the waitlist and will borrow it automatically when returned."
+                        ),
+                    },
+                    status=201,
+                )
+            payload = self.get_serializer(result["record"]).data
+            payload["queued"] = False
+            return Response(payload, status=201)
         except (ValueError, TypeError) as exc:
             return Response({"detail": str(exc)}, status=400)
 
-        return Response(self.get_serializer(record).data, status=201)
+    def _resolve_physical_borrower(self, request):
+        user_id = request.data.get("user_id")
+        if user_id:
+            try:
+                return User.objects.get(id=int(user_id))
+            except User.DoesNotExist:
+                raise ValueError("Selected member was not found.")
+
+        email = (request.data.get("email") or "").strip().lower()
+        id_number = (request.data.get("id_number") or "").strip()
+        full_name = (request.data.get("full_name") or "").strip()
+        phone = (request.data.get("phone") or "").strip()
+
+        if not full_name or not id_number or not email or not phone:
+            raise ValueError(
+                "Select an existing member OR provide full name, ID number, email, and phone number."
+            )
+
+        existing = (
+            User.objects.filter(email__iexact=email).first()
+            or User.objects.filter(student_id__iexact=id_number).first()
+        )
+        if existing:
+            return existing
+
+        parts = full_name.split(None, 1)
+        first_name = parts[0]
+        last_name = parts[1] if len(parts) > 1 else ""
+        base_username = (id_number or email.split("@")[0]).lower().replace(" ", "_")
+        username = base_username
+        idx = 1
+        while User.objects.filter(username=username).exists():
+            username = f"{base_username}_{idx}"
+            idx += 1
+
+        new_user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=User.objects.make_random_password() if hasattr(User.objects, "make_random_password") else f"LibPass_{id_number}!",
+            first_name=first_name,
+            last_name=last_name,
+            phone=phone,
+            student_id=id_number,
+            role="student",
+            is_active=True,
+            is_email_verified=True,
+        )
+        return new_user
 
     @action(detail=False, methods=["post"], permission_classes=[IsLibrarianOrAdmin],
             url_path="direct-issue")
     def direct_issue(self, request):
         book_id = request.data.get("book_id")
-        user_id = request.data.get("user_id")
         due_date = request.data.get("due_date")
         due_days = request.data.get("due_days")
-        if not book_id or not user_id:
-            return Response({"detail": "book_id and user_id are required."}, status=400)
+        if not book_id:
+            return Response({"detail": "book_id is required."}, status=400)
         try:
-            target_user = User.objects.get(id=int(user_id))
-        except User.DoesNotExist:
-            return Response({"detail": "Selected member was not found."}, status=404)
-        try:
+            target_user = self._resolve_physical_borrower(request)
             record = librarian_direct_issue(
                 librarian=request.user,
                 target_user=target_user,
                 book_id=int(book_id),
                 custom_due_date=due_date,
                 due_days=due_days,
+                full_name=request.data.get("full_name", ""),
+                id_number=request.data.get("id_number", ""),
+                email=request.data.get("email", ""),
+                phone=request.data.get("phone", ""),
+                book_code=request.data.get("book_code", ""),
             )
         except Exception as exc:
             return Response({"detail": str(exc)}, status=400)
         return Response(self.get_serializer(record).data, status=201)
+
+    @action(detail=False, methods=["get"], url_path="my-waitlist")
+    def my_waitlist(self, request):
+        entries = BookWaitlist.objects.filter(
+            user=request.user,
+            status=BookWaitlist.Status.WAITING,
+        ).select_related("book")
+        return Response(BookWaitlistSerializer(entries, many=True).data)
+
+    @action(detail=True, methods=["post"], url_path="cancel-waitlist")
+    def cancel_waitlist(self, request, pk=None):
+        entry = BookWaitlist.objects.filter(
+            pk=pk,
+            user=request.user,
+            status=BookWaitlist.Status.WAITING,
+        ).first()
+        if not entry:
+            return Response({"detail": "Waitlist entry not found."}, status=404)
+        entry.status = BookWaitlist.Status.CANCELLED
+        entry.save(update_fields=["status"])
+        return Response({"detail": "Waitlist entry cancelled."})
 
     @action(detail=True, methods=["post"], url_path="renew")
     def renew(self, request, pk=None):
@@ -343,6 +435,7 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         url_path="statistics",
     )
     def statistics(self, request):
+        mark_overdue_records()
         qs = self.get_queryset()
         today = timezone.localdate()
         return Response({
@@ -378,6 +471,7 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["get"], permission_classes=[IsLibrarianOrAdmin])
     def overdue(self, request):
+        mark_overdue_records()
         qs = self.get_queryset().filter(
             Q(status=BorrowRecord.Status.OVERDUE)
             | Q(status=BorrowRecord.Status.ISSUED, due_date__lt=date.today())
