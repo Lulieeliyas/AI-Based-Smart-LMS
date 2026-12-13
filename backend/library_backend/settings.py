@@ -7,13 +7,22 @@ from decimal import Decimal
 import dj_database_url
 from core.constants import DEFAULT_BORROW_DAYS, FINE_PER_DAY
 
-BORROW_DAYS = DEFAULT_BORROW_DAYS
-BORROW_DAYS_ACADEMIC_STAFF = int(os.getenv('BORROW_DAYS_ACADEMIC_STAFF', '30'))
-BORROW_DAYS_HEALTH_STUDENT = int(os.getenv('BORROW_DAYS_HEALTH_STUDENT', '30'))
-BORROW_DAYS_LAW_STUDENT = int(os.getenv('BORROW_DAYS_LAW_STUDENT', '30'))
-BORROW_DAYS_OTHER = int(os.getenv('BORROW_DAYS_OTHER', str(DEFAULT_BORROW_DAYS)))
-# Load environment variables
+# Load environment variables FIRST
 load_dotenv()
+
+BORROW_DAYS = DEFAULT_BORROW_DAYS
+BORROW_DAYS_ACADEMIC_STAFF = int(
+    os.getenv('BORROW_DAYS_ACADEMIC_STAFF', '30')
+)
+BORROW_DAYS_HEALTH_STUDENT = int(
+    os.getenv('BORROW_DAYS_HEALTH_STUDENT', '30')
+)
+BORROW_DAYS_LAW_STUDENT = int(
+    os.getenv('BORROW_DAYS_LAW_STUDENT', '30')
+)
+BORROW_DAYS_OTHER = int(
+    os.getenv('BORROW_DAYS_OTHER', str(DEFAULT_BORROW_DAYS))
+)
 
 
 # Build paths inside the project
@@ -26,7 +35,9 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-your-secret-key-here-make-
 # PRODUCTION SETTINGS (DEBUG & HOSTS)
 # ==========================================
 # Defaults to True for local dev, reads from Render env for production
-DEBUG = os.getenv('DEBUG', 'True').lower() in ('true', '1', 't')
+DEBUG = os.getenv('DEBUG', 'False').lower() in (
+    'true', '1', 't', 'yes'
+)
 
 # If ALLOWED_HOSTS is not in .env, it uses the default list below
 ALLOWED_HOSTS = os.getenv(
@@ -188,14 +199,16 @@ env_csrf = os.getenv(
     "https://ai-based-smart-lms.vercel.app,"
     "https://ai-library-backend-u07r.onrender.com"
 )
-CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in env_csrf.split(',') if origin.strip()]
 
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
-    for origin in env_csrf.split(",")
+    for origin in os.getenv(
+        "CSRF_TRUSTED_ORIGINS",
+        "https://ai-based-smart-lms.vercel.app,"
+        "https://ai-library-backend-u07r.onrender.com"
+    ).split(",")
     if origin.strip()
 ]
-
 # REST Framework settings
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
