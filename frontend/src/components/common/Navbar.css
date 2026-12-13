@@ -350,9 +350,8 @@
   .navbar-menu {
     position: fixed;
     top: calc(var(--app-navbar-height) + env(safe-area-inset-top, 0px));
-    left: 0;
     right: 0;
-    width: 100%;
+    width: 60%;
     max-height: calc(100vh - var(--app-navbar-height));
     max-height: calc(100dvh - var(--app-navbar-height) - env(safe-area-inset-top, 0px));
     overflow-y: auto;

@@ -69,3 +69,4 @@ urllib3==2.7.0
 whitenoise==6.12.0
 yarl==1.24.5
 setuptools<82
+pypdf==YOUR_INSTALLED_VERSION
