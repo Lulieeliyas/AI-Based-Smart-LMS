@@ -425,9 +425,10 @@
    TEAM & TECH STACK
    ============================================================================ */
 .about-team-avatar {
-  width: 74px;
-  height: 74px;
-  border-radius: 20px;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -435,7 +436,16 @@
   font-weight: 800;
   color: #ffffff;
   margin-bottom: 1rem;
+  border: 3px solid rgba(255, 255, 255, 0.9);
   box-shadow: 0 10px 22px -8px rgba(30, 58, 138, 0.45);
+}
+
+.about-team-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
 }
 
 .about-tech-pill {

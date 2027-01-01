@@ -40,10 +40,27 @@ DEBUG = os.getenv('DEBUG', 'False').lower() in (
 )
 
 # If ALLOWED_HOSTS is not in .env, it uses the default list below
-ALLOWED_HOSTS = os.getenv(
-    'ALLOWED_HOSTS',
-    'localhost,127.0.0.1,testserver,ai-library-backend-u07r.onrender.com,ai-based-smart-lms.vercel.app'
-).split(',')
+ALLOWED_HOSTS = list(dict.fromkeys([
+    *[
+        host.strip()
+        for host in os.getenv('ALLOWED_HOSTS', '').split(',')
+        if host.strip()
+    ],
+    'localhost',
+    '127.0.0.1',
+    'testserver',
+    'ai-library-backend-u07r.onrender.com',
+    'ai-based-smart-lms.vercel.app',
+    '.onrender.com',
+    *(
+        [os.getenv('RENDER_EXTERNAL_HOSTNAME').strip()]
+        if os.getenv('RENDER_EXTERNAL_HOSTNAME')
+        else []
+    ),
+]))
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+USE_X_FORWARDED_HOST = True
 
 # Application definition
 INSTALLED_APPS = [

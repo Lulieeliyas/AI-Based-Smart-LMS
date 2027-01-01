@@ -7,6 +7,15 @@ export function toAbsoluteUrl(pathOrUrl) {
   if (!pathOrUrl) return '';
   const str = String(pathOrUrl).trim();
   if (str.startsWith('http://') || str.startsWith('https://') || str.startsWith('blob:')) {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'https:' &&
+      str.startsWith('http://') &&
+      !str.startsWith('http://localhost') &&
+      !str.startsWith('http://127.0.0.1')
+    ) {
+      return `https://${str.slice(7)}`;
+    }
     return str;
   }
   const cleanPath = str.startsWith('/') ? str : `/${str}`;

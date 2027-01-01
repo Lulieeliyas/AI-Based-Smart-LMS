@@ -1,6 +1,9 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import AboutShell from './AboutShell';
+import meseretPhoto from '../../assets/team/meseret.jpg';
+import eliyasPhoto from '../../assets/team/eliyas.jpg';
+import hanaPhoto from '../../assets/team/hana.jpg';
 
 const TECH_STACK = [
   {
@@ -30,6 +33,7 @@ const TEAM_MEMBERS = [
   {
     name: 'Meseret',
     initials: 'M',
+    photo: meseretPhoto,
     role: 'Full-Stack & System Architecture',
     gradient: 'linear-gradient(135deg, #1e3a8a, #0ea5e9)',
     bio: 'Designed core backend workflows, API integration, and seamless user journeys across library modules.',
@@ -37,14 +41,16 @@ const TEAM_MEMBERS = [
   {
     name: 'Eliyas',
     initials: 'E',
-    role: 'AI / ML & Backend Engineering',
+    photo: eliyasPhoto,
+    role: 'Full-Stack, AI / ML & Backend Engineering',
     gradient: 'linear-gradient(135deg, #0f766e, #10b981)',
     bio: 'Engineered the intelligent book recommendation models, RBAC governance, and database architecture.',
   },
   {
     name: 'Hana',
     initials: 'H',
-    role: 'Frontend UI/UX & Digital Systems',
+    photo: hanaPhoto,
+    role: 'Full-Stack, Frontend UI/UX & Digital Systems',
     gradient: 'linear-gradient(135deg, #6d28d9, #ec4899)',
     bio: 'Crafted responsive interfaces, multi-language accessibility, digital reader experiences, and theming.',
   },
@@ -130,7 +136,18 @@ const AboutTeamPage = () => {
                   className="about-team-avatar mx-auto"
                   style={{ background: member.gradient }}
                 >
-                  {member.initials}
+                  {member.photo ? (
+                    <img
+                      src={member.photo}
+                      alt={member.name}
+                      className="about-team-avatar-img"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    member.initials
+                  )}
                 </div>
                 <h3 className="h5 fw-bold mb-1">{member.name}</h3>
                 <div className="small fw-semibold text-primary mb-3">
