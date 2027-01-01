@@ -78,6 +78,12 @@ class User(AbstractUser):
         blank=True,
     )
 
+    active_session_id = models.UUIDField(
+        null=True,
+        blank=True,
+        help_text="Tracks the current active login session so signing in elsewhere logs out older sessions.",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -10,6 +10,8 @@ class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     active_borrowings_count = serializers.SerializerMethodField()
     can_borrow = serializers.SerializerMethodField()
+    total_debt = serializers.SerializerMethodField()
+    unpaid_fines_count = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -19,7 +21,8 @@ class UserSerializer(serializers.ModelSerializer):
             'preferred_language',
             'max_books_allowed', 'is_active', 'is_staff', 'is_superuser',
             'is_email_verified', 'last_login', 'created_at', 'updated_at',
-            'active_borrowings_count', 'can_borrow'
+            'active_borrowings_count', 'can_borrow',
+            'total_debt', 'unpaid_fines_count',
         ]
         read_only_fields = [
             'id', 'username', 'role', 'last_login', 'created_at', 'updated_at',
@@ -51,11 +54,46 @@ class UserSerializer(serializers.ModelSerializer):
         except Exception:
             return True
 
+    def get_total_debt(self, obj):
+        try:
+            from decimal import Decimal
+            from apps.fines.models import Fine
+            open_fines = Fine.objects.filter(
+                user=obj,
+                status__in=[Fine.Status.UNPAID, Fine.Status.PARTIALLY_PAID],
+            ).only('amount', 'paid_amount')
+            total = sum(
+                (max((f.amount or Decimal('0.00')) - (f.paid_amount or Decimal('0.00')), Decimal('0.00')) for f in open_fines),
+                Decimal('0.00'),
+            )
+            return str(total.quantize(Decimal('0.01')))
+        except Exception:
+            return '0.00'
+
+    def get_unpaid_fines_count(self, obj):
+        try:
+            from apps.fines.models import Fine
+            return Fine.objects.filter(
+                user=obj,
+                status__in=[Fine.Status.UNPAID, Fine.Status.PARTIALLY_PAID],
+            ).count()
+        except Exception:
+            return 0
+
     def validate_is_active(self, value):
         request = self.context.get('request')
-        if not request or not request.user.is_staff:
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
             raise serializers.ValidationError(
-                "Only staff administrators can change account activation."
+                "Authentication required to change account activation."
+            )
+        if not (
+            user.is_staff
+            or user.is_superuser
+            or getattr(user, 'role', None) in ['admin', 'librarian']
+        ):
+            raise serializers.ValidationError(
+                "Only administrators or librarians can change account activation."
             )
         return value
 

@@ -99,6 +99,7 @@ class RestoreLogSerializer(serializers.ModelSerializer):
 
 class AuditLogSerializer(serializers.ModelSerializer):
     actor = serializers.StringRelatedField(read_only=True)
+    ip_address = serializers.CharField(read_only=True, allow_null=True)
 
     class Meta:
         model = AuditLog
@@ -108,6 +109,8 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "action",
             "object_repr",
             "timestamp",
+            "ip_address",
+            "user_agent",
             "details",
             "success",
         ]

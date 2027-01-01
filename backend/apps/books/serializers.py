@@ -105,13 +105,13 @@ class BookListSerializer(serializers.ModelSerializer):
         ]
 
     def get_average_rating(self, obj):
-        ratings = obj.ratings.all()
-        if ratings.exists():
-            return sum(r.score for r in ratings) / ratings.count()
+        ratings = list(obj.ratings.all())
+        if ratings:
+            return sum(r.score for r in ratings) / len(ratings)
         return None
 
     def get_reviews_count(self, obj):
-        return obj.ratings.count()
+        return len(obj.ratings.all())
 
     def get_cover_image(self, obj):
         if obj.cover:
@@ -164,7 +164,7 @@ class BookListSerializer(serializers.ModelSerializer):
     def get_has_digital_copy(self, obj):
         if bool(obj.watermarked_pdf) or bool(obj.pdf_file) or bool(obj.sample_text):
             return True
-        return obj.digital_resources.filter(resource_type__in=['ebook', 'pdf']).exists()
+        return any(dr.resource_type in ('ebook', 'pdf') for dr in obj.digital_resources.all())
 
     def get_digital_resources(self, obj):
         resources = []

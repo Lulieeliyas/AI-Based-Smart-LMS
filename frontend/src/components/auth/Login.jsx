@@ -75,10 +75,6 @@ const Login = () => {
       if (result?.success) {
         const user = result.user;
 
-        toast.success(
-          `Welcome back, ${user?.first_name || user?.username || 'User'}!`
-        );
-
         let targetPath = getDashboardPathForRole(user?.role);
         try {
           const workspaceData = await refreshWorkspace();

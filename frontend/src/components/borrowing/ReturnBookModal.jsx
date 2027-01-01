@@ -8,6 +8,8 @@ const FINE_PER_DAY = 5;
 const ReturnBookModal = ({ borrowing, onClose, onSuccess }) => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [damageStatus, setDamageStatus] = useState('none');
+  const [damageNotes, setDamageNotes] = useState('');
 
   const bookTitle =
     borrowing.book?.title ||
@@ -31,24 +33,28 @@ const ReturnBookModal = ({ borrowing, onClose, onSuccess }) => {
     };
   }, [borrowing]);
 
+  const requiresRequestOrPayment = estimatedFine > 0 || damageStatus !== 'none';
+
   const handleConfirmReturn = async () => {
     setLoading(true);
     try {
-      const response = await borrowingService.returnBook(borrowing.id);
+      const response = await borrowingService.returnBook(borrowing.id, {
+        damage_status: damageStatus,
+        damage_notes: damageNotes.trim(),
+      });
       const data = response?.data ?? response;
 
       if (data?.fine_required) {
         const fineAmount = Number(data.fine_amount || estimatedFine).toFixed(2);
         toast.info(
-          `Fine of ETB ${fineAmount} calculated. Redirecting to payment & receipt upload...`
+          `Fine of ETB ${fineAmount} applies. Redirecting to pay your punishment...`
         );
         if (onClose) onClose();
         navigate(`/fines?fine_id=${data.fine_id || ''}`);
         return;
       }
 
-      toast.success('Book returned successfully!');
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(data);
       if (onClose) onClose();
     } catch (error) {
       toast.error(
@@ -107,16 +113,51 @@ const ReturnBookModal = ({ borrowing, onClose, onSuccess }) => {
               </div>
             </div>
 
+            <div className="mb-3">
+              <label className="form-label fw-semibold small">Book Condition</label>
+              <select
+                className="form-select"
+                value={damageStatus}
+                onChange={(e) => setDamageStatus(e.target.value)}
+                disabled={loading}
+              >
+                <option value="none">Good condition (No damage / Fine)</option>
+                <option value="minor">Minor damage</option>
+                <option value="moderate">Moderate damage</option>
+                <option value="severe">Severe damage</option>
+                <option value="lost">Lost book</option>
+              </select>
+            </div>
+
+            {damageStatus !== 'none' && (
+              <div className="mb-3">
+                <label className="form-label fw-semibold small">Damage / Loss Details</label>
+                <textarea
+                  className="form-control"
+                  rows="2"
+                  placeholder="Describe the issue..."
+                  value={damageNotes}
+                  onChange={(e) => setDamageNotes(e.target.value)}
+                  disabled={loading}
+                />
+              </div>
+            )}
+
             {estimatedFine > 0 ? (
               <div className="alert alert-warning mb-0">
                 <i className="bi bi-exclamation-triangle-fill me-2" />
                 This book has an unpaid fine of <strong>ETB {estimatedFine.toFixed(2)}</strong>.
-                Confirming will take you to the <strong>Payment Page</strong> to pay via Chapa or upload your payment receipt.
+                Confirming will send a return request and take you to the <strong>Payment Page</strong> to pay your punishment.
+              </div>
+            ) : damageStatus !== 'none' ? (
+              <div className="alert alert-warning mb-0">
+                <i className="bi bi-exclamation-circle-fill me-2" />
+                Damage or loss reported. Confirming will send a <strong>return request</strong> to the librarian for inspection and punishment assessment.
               </div>
             ) : (
               <div className="alert alert-success mb-0">
                 <i className="bi bi-check-circle-fill me-2" />
-                No fine applies. Click <strong>Confirm Return</strong> to submit your return.
+                Book is fine and has no charges. Click <strong>Return Automatically</strong> to complete the return immediately without sending a request.
               </div>
             )}
           </div>
@@ -132,15 +173,17 @@ const ReturnBookModal = ({ borrowing, onClose, onSuccess }) => {
             </button>
             <button
               type="button"
-              className={`btn ${estimatedFine > 0 ? 'btn-warning' : 'btn-success'}`}
+              className={`btn ${requiresRequestOrPayment ? 'btn-warning' : 'btn-success'}`}
               onClick={handleConfirmReturn}
               disabled={loading}
             >
               {loading
                 ? 'Processing...'
                 : estimatedFine > 0
-                  ? 'Proceed to Payment & Receipt'
-                  : 'Confirm Return'}
+                  ? 'Send Request & Pay Fine'
+                  : damageStatus !== 'none'
+                    ? 'Send Return Request'
+                    : 'Return Automatically'}
             </button>
           </div>
         </div>

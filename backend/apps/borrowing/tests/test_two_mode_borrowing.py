@@ -211,3 +211,180 @@ class TwoModeBorrowingTests(APITestCase):
             Notification.objects.filter(type="borrow_due").count(),
             2,
         )
+
+    def test_physical_registration_validation_duplicate_unavailable_and_history(self):
+        self.client.force_authenticate(user=self.librarian)
+        today = timezone.localdate()
+        due = today + timedelta(days=10)
+
+        # 1. Invalid date range (due_date < issue_date) rejected
+        bad_date_res = self.client.post(
+            reverse("borrow-direct-issue"),
+            {
+                "book_id": self.second_book.id,
+                "full_name": "Selam Tesfaye",
+                "id_number": "ET-112233",
+                "email": "selam.physical@example.com",
+                "phone": "+251911223344",
+                "book_code": "BK-PHYS-01",
+                "issue_date": today.isoformat(),
+                "due_date": (today - timedelta(days=1)).isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(bad_date_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Valid physical registration succeeds and updates inventory
+        ok_res = self.client.post(
+            reverse("borrow-direct-issue"),
+            {
+                "book_id": self.second_book.id,
+                "full_name": "Selam Tesfaye",
+                "id_number": "ET-112233",
+                "email": "selam.physical@example.com",
+                "phone": "+251911223344",
+                "book_code": "BK-PHYS-01",
+                "issue_date": today.isoformat(),
+                "due_date": due.isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(ok_res.status_code, status.HTTP_201_CREATED, ok_res.data)
+        self.assertEqual(ok_res.data["borrow_mode"], BorrowRecord.BorrowMode.PHYSICAL)
+        self.assertEqual(ok_res.data["book_title"], self.second_book.title)
+        self.assertEqual(ok_res.data["issue_date"], today.isoformat())
+        self.assertEqual(ok_res.data["due_date"], due.isoformat())
+        self.second_book.refresh_from_db()
+        self.assertEqual(self.second_book.available_copies, 1)
+
+        # 3. Duplicate registration for the same borrower and book is prevented
+        dup_res = self.client.post(
+            reverse("borrow-direct-issue"),
+            {
+                "book_id": self.second_book.id,
+                "full_name": "Selam Tesfaye",
+                "id_number": "ET-112233",
+                "email": "selam.physical@example.com",
+                "phone": "+251911223344",
+                "book_code": "BK-PHYS-01",
+                "issue_date": today.isoformat(),
+                "due_date": due.isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. Unavailable book (0 copies) cannot be borrowed physically
+        self.book.available_copies = 0
+        self.book.save(update_fields=["available_copies"])
+        unavail_res = self.client.post(
+            reverse("borrow-direct-issue"),
+            {
+                "book_id": self.book.id,
+                "full_name": "Selam Tesfaye",
+                "id_number": "ET-112233",
+                "email": "selam.physical@example.com",
+                "phone": "+251911223344",
+                "book_code": "BK-PHYS-02",
+                "issue_date": today.isoformat(),
+                "due_date": due.isoformat(),
+            },
+            format="json",
+        )
+        self.assertEqual(unavail_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 5. Borrower history endpoint returns profile & records
+        hist_res = self.client.get(
+            reverse("borrow-borrower-history"),
+            {"id_number": "ET-112233"},
+        )
+        self.assertEqual(hist_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(hist_res.data["borrower"]["full_name"], "Selam Tesfaye")
+        self.assertEqual(len(hist_res.data["records"]), 1)
+
+    def test_return_book_auto_returns_when_fine_and_requests_when_not_fine(self):
+        today = timezone.localdate()
+
+        # 1. Book in good condition & on time -> returns automatically without request
+        clean_record = BorrowRecord.objects.create(
+            user=self.student1,
+            book=self.book,
+            due_date=today + timedelta(days=7),
+            status=BorrowRecord.Status.ISSUED,
+        )
+        self.book.available_copies = 0
+        self.book.save(update_fields=["available_copies"])
+
+        self.client.force_authenticate(user=self.student1)
+        clean_res = self.client.post(
+            reverse("borrow-return-book", kwargs={"pk": clean_record.pk}),
+            {"damage_status": "none"},
+            format="json",
+        )
+        self.assertEqual(clean_res.status_code, status.HTTP_200_OK, clean_res.data)
+        self.assertTrue(clean_res.data["auto_returned"])
+        self.assertFalse(clean_res.data["fine_required"])
+        self.assertEqual(clean_res.data["status"], BorrowRecord.Status.RETURNED)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.available_copies, 1)
+
+        # 2. Damaged book (even if on time) -> sends return request for inspection/punishment
+        damaged_record = BorrowRecord.objects.create(
+            user=self.student1,
+            book=self.second_book,
+            due_date=today + timedelta(days=7),
+            status=BorrowRecord.Status.ISSUED,
+        )
+        dmg_res = self.client.post(
+            reverse("borrow-return-book", kwargs={"pk": damaged_record.pk}),
+            {"damage_status": "minor", "damage_notes": "Torn cover"},
+            format="json",
+        )
+        self.assertEqual(dmg_res.status_code, status.HTTP_200_OK, dmg_res.data)
+        self.assertFalse(dmg_res.data["auto_returned"])
+        self.assertEqual(dmg_res.data["status"], BorrowRecord.Status.RETURN_REQUESTED)
+
+        # 3. Overdue book -> sets awaiting_payment & fine_required=True
+        overdue_record = BorrowRecord.objects.create(
+            user=self.student2,
+            book=self.second_book,
+            due_date=today - timedelta(days=3),
+            status=BorrowRecord.Status.ISSUED,
+        )
+        self.client.force_authenticate(user=self.student2)
+        overdue_res = self.client.post(
+            reverse("borrow-return-book", kwargs={"pk": overdue_record.pk}),
+            {"damage_status": "none"},
+            format="json",
+        )
+        self.assertEqual(overdue_res.status_code, status.HTTP_200_OK, overdue_res.data)
+        self.assertFalse(overdue_res.data["auto_returned"])
+        self.assertTrue(overdue_res.data["fine_required"])
+        self.assertEqual(overdue_res.data["status"], BorrowRecord.Status.AWAITING_PAYMENT)
+
+    @patch("apps.borrowing.services.send_email_and_sms_alert")
+    def test_physical_book_lost_or_damaged_sends_email_and_sms_alert(self, mock_alert):
+        from apps.borrowing.services import inspect_return
+
+        physical_record = BorrowRecord.objects.create(
+            user=self.student1,
+            book=self.book,
+            due_date=timezone.localdate() + timedelta(days=7),
+            status=BorrowRecord.Status.ISSUED,
+            borrow_mode=BorrowRecord.BorrowMode.PHYSICAL,
+            borrower_email="physical.borrower@example.com",
+            borrower_phone="+251933445566",
+        )
+
+        inspect_return(
+            physical_record.id,
+            self.librarian,
+            damage_status=BorrowRecord.DamageStatus.LOST,
+            damage_notes="Book lost by borrower",
+            damage_fine="500.00",
+        )
+
+        mock_alert.assert_called_once()
+        _, kwargs = mock_alert.call_args
+        self.assertEqual(kwargs["email_override"], "physical.borrower@example.com")
+        self.assertEqual(kwargs["phone_override"], "+251933445566")

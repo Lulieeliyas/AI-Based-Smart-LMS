@@ -1450,3 +1450,67 @@ class OverdueLostAndChapaWorkflowTests(APITestCase):
         self.assertEqual(fine.status, Fine.Status.PAID)
         self.assertEqual(borrow.status, BorrowRecord.Status.RETURNED)
         self.assertEqual(self.book.available_copies, 1)
+
+
+class ChapaPdfReceiptTests(APITestCase):
+    """Verify automatic PDF receipt generation on successful Chapa verification."""
+
+    def test_verify_fine_payment_generates_pdf_receipt(self):
+        import shutil
+        import tempfile
+        from apps.fines.services.payments import verify_fine_payment
+        from apps.fines.services.receipts import attach_payment_receipt_pdf
+
+        student = User.objects.create_user(
+            username="receipt_student",
+            email="receipt_student@example.com",
+            password="StrongPassword123!",
+            role="student",
+        )
+        fine = Fine.objects.create(
+            user=student,
+            reason=Fine.Reason.OVERDUE,
+            description="Overdue book fine",
+            amount=Decimal("50.00"),
+            paid_amount=Decimal("0.00"),
+            status=Fine.Status.UNPAID,
+        )
+        payment = FinePayment.objects.create(
+            fine=fine,
+            user=student,
+            amount=Decimal("50.00"),
+            currency="ETB",
+            provider=FinePayment.Provider.CHAPA,
+            tx_ref="LMS-FINE-PDF-RECEIPT-1",
+            status=FinePayment.Status.PENDING,
+        )
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "status": "success",
+            "data": {
+                "status": "SUCCESS",
+                "merchant_reference": payment.tx_ref,
+                "chapa_reference": "CHAPA-V2-REF-999",
+                "currency": "ETB",
+                "amount": 5000,
+                "payment_method": "telebirr",
+            },
+        }
+
+        temp_media = tempfile.mkdtemp()
+        try:
+            with override_settings(CHAPA_SECRET_KEY="CHASECK_TEST-1234567890", MEDIA_ROOT=temp_media):
+                with patch("apps.fines.services.payments.requests.get", return_value=mock_resp):
+                    verified = verify_fine_payment(tx_ref=payment.tx_ref, user=student)
+
+                self.assertEqual(verified.status, FinePayment.Status.SUCCESSFUL)
+                self.assertTrue(bool(verified.receipt))
+                self.assertTrue(verified.receipt.name.endswith(".pdf"))
+                with verified.receipt.open("rb") as f:
+                    content = f.read()
+                self.assertTrue(content.startswith(b"%PDF-"))
+                self.assertFalse(attach_payment_receipt_pdf(verified))
+        finally:
+            shutil.rmtree(temp_media, ignore_errors=True)

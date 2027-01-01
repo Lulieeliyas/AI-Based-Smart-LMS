@@ -1,5 +1,8 @@
 from datetime import date
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.utils import timezone
+from django.utils.crypto import get_random_string
 from django.db.models import Q, Sum, Count
 from django.db.models.functions import TruncMonth
 from rest_framework import viewsets, permissions
@@ -117,6 +120,7 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         direct_issue = request.data.get("direct_issue", False)
         due_date = request.data.get("due_date")
         due_days = request.data.get("due_days")
+        issue_date = request.data.get("issue_date")
 
         if book_id is None:
             return Response({"detail": "book_id is required."}, status=400)
@@ -131,6 +135,7 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
                     book_id=int(book_id),
                     custom_due_date=due_date,
                     due_days=due_days,
+                    issue_date=issue_date,
                     full_name=request.data.get("full_name", ""),
                     id_number=request.data.get("id_number", ""),
                     email=request.data.get("email", ""),
@@ -187,6 +192,11 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
                 "Select an existing member OR provide full name, ID number, email, and phone number."
             )
 
+        try:
+            validate_email(email)
+        except DjangoValidationError:
+            raise ValueError("Please provide a valid email address.")
+
         existing = (
             User.objects.filter(email__iexact=email).first()
             or User.objects.filter(student_id__iexact=id_number).first()
@@ -207,11 +217,11 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         new_user = User.objects.create_user(
             username=username,
             email=email,
-            password=User.objects.make_random_password() if hasattr(User.objects, "make_random_password") else f"LibPass_{id_number}!",
+            password=get_random_string(16),
             first_name=first_name,
             last_name=last_name,
-            phone=phone,
-            student_id=id_number,
+            phone=phone[:15],
+            student_id=id_number[:20],
             role="student",
             is_active=True,
             is_email_verified=True,
@@ -224,6 +234,7 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
         book_id = request.data.get("book_id")
         due_date = request.data.get("due_date")
         due_days = request.data.get("due_days")
+        issue_date = request.data.get("issue_date")
         if not book_id:
             return Response({"detail": "book_id is required."}, status=400)
         try:
@@ -234,6 +245,7 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
                 book_id=int(book_id),
                 custom_due_date=due_date,
                 due_days=due_days,
+                issue_date=issue_date,
                 full_name=request.data.get("full_name", ""),
                 id_number=request.data.get("id_number", ""),
                 email=request.data.get("email", ""),
@@ -318,11 +330,18 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
 
         return Response(self.get_serializer(record).data)
 
-    # STUDENT: REQUEST BOOK RETURN
+    # STUDENT: REQUEST OR AUTO-COMPLETE BOOK RETURN
     @action(detail=True, methods=["post"], url_path="return")
     def return_book(self, request, pk=None):
+        damage_status = request.data.get("damage_status", "none") or "none"
+        damage_notes = request.data.get("damage_notes", "") or ""
         try:
-            record = request_return(request.user, int(pk))
+            record = request_return(
+                request.user,
+                int(pk),
+                damage_status=damage_status,
+                damage_notes=damage_notes,
+            )
         except Exception as exc:
             return Response({"detail": str(exc)}, status=400)
 
@@ -330,6 +349,7 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
             status__in=[Fine.Status.PAID, Fine.Status.WAIVED]
         ).first()
         payload = dict(self.get_serializer(record).data)
+        payload["auto_returned"] = record.status == BorrowRecord.Status.RETURNED
         payload["fine_required"] = open_fine is not None
         payload["fine_id"] = open_fine.pk if open_fine else None
         payload["fine_amount"] = str(open_fine.outstanding_balance) if open_fine else "0.00"
@@ -461,6 +481,70 @@ class BorrowViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=["get"], permission_classes=[IsLibrarianOrAdmin])
     def all(self, request):
         return Response(self.get_serializer(self.get_queryset(), many=True).data)
+
+    @action(detail=False, methods=["get"], permission_classes=[IsLibrarianOrAdmin],
+            url_path="borrower-history")
+    def borrower_history(self, request):
+        user_id = request.query_params.get("user_id")
+        id_number = (request.query_params.get("id_number") or "").strip()
+
+        if not user_id and not id_number:
+            return Response({"detail": "user_id or id_number is required."}, status=400)
+
+        qs = self.get_queryset()
+        if user_id:
+            qs = qs.filter(user_id=user_id)
+        else:
+            qs = qs.filter(
+                Q(borrower_id_number__iexact=id_number)
+                | Q(user__student_id__iexact=id_number)
+            )
+
+        records = list(qs.order_by("-issue_date", "-id"))
+        borrower_user = None
+        if user_id:
+            borrower_user = User.objects.filter(pk=user_id).first()
+        elif records:
+            borrower_user = records[0].user
+
+        latest = records[0] if records else None
+        borrower_summary = {
+            "user_id": borrower_user.id if borrower_user else None,
+            "full_name": (
+                (latest.borrower_full_name if latest and latest.borrower_full_name else None)
+                or (borrower_user.get_full_name() if borrower_user else "")
+            ),
+            "id_number": (
+                (latest.borrower_id_number if latest and latest.borrower_id_number else None)
+                or (getattr(borrower_user, "student_id", "") if borrower_user else id_number)
+            ),
+            "email": (
+                (latest.borrower_email if latest and latest.borrower_email else None)
+                or (getattr(borrower_user, "email", "") if borrower_user else "")
+            ),
+            "phone": (
+                (latest.borrower_phone if latest and latest.borrower_phone else None)
+                or (getattr(borrower_user, "phone", "") if borrower_user else "")
+            ),
+            "role": getattr(borrower_user, "role", "") if borrower_user else "",
+            "total_borrows": len(records),
+            "active_borrows": sum(
+                1 for r in records if r.status in (
+                    BorrowRecord.Status.ISSUED,
+                    BorrowRecord.Status.OVERDUE,
+                    BorrowRecord.Status.RETURN_REQUESTED,
+                    BorrowRecord.Status.AWAITING_PAYMENT,
+                    BorrowRecord.Status.READY_TO_RETURN,
+                )
+            ),
+            "returned_borrows": sum(1 for r in records if r.status == BorrowRecord.Status.RETURNED),
+            "overdue_borrows": sum(1 for r in records if r.status == BorrowRecord.Status.OVERDUE),
+        }
+
+        return Response({
+            "borrower": borrower_summary,
+            "records": self.get_serializer(records, many=True).data,
+        })
 
     @action(detail=False, methods=["get"], permission_classes=[IsLibrarianOrAdmin])
     def active(self, request):

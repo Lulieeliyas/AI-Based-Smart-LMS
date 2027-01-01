@@ -6,6 +6,7 @@ import bookService from '../../services/bookService';
 import apiClient from '../../services/apiClient';
 import recommendationService from '../../services/recommendationService';
 import BookReaderModal from './BookReaderModal';
+import './BookList.css';
 
 const BookList = () => {
   const [searchParams] = useSearchParams();
@@ -23,6 +24,11 @@ const BookList = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
   const [readingBook, setReadingBook] = useState(null);
+  const [viewMode, setViewMode] = useState(() =>
+    searchParams.get('shelf') || searchParams.get('search') || searchParams.get('category') || searchParams.get('section')
+      ? 'books'
+      : 'shelves'
+  );
 
   // ✅ Fetch the LIST of books (NOT details)
   const fetchBooks = useCallback(async () => {
@@ -118,7 +124,24 @@ const BookList = () => {
     setAccessType('');
     setAvailabilityFilter('all');
     setCurrentPage(1);
+    setViewMode('shelves');
   };
+
+  const selectedShelfObj = useMemo(
+    () => shelves.find((s) => String(s.id) === String(shelf)) || null,
+    [shelves, shelf]
+  );
+
+  const hasActiveFilter = Boolean(
+    search ||
+      category ||
+      section ||
+      shelf ||
+      accessType ||
+      availabilityFilter !== 'all'
+  );
+  const showShelvesOverview =
+    viewMode === 'shelves' && !hasActiveFilter && shelves.length > 0;
 
   // ✅ Just record click — do NOT fetch details here
   const handleBookClick = (bookId) => {
@@ -144,14 +167,36 @@ const BookList = () => {
   return (
     <div>
       {/* Header */}
-      <div className="d-flex justify-content-between align-items-center mb-4">
+      <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <div>
           <h2>📚 Browse Books</h2>
-          <p className="text-muted mb-0">Search and borrow from our collection</p>
+          <p className="text-muted mb-0">
+            {selectedShelfObj
+              ? `Shelf ${selectedShelfObj.shelf_number}${selectedShelfObj.label ? ` (${selectedShelfObj.label})` : ''} · ${selectedShelfObj.section_name || 'Library Section'}`
+              : 'Browse books organized by library shelf and location'}
+          </p>
         </div>
-        <span className="badge bg-primary fs-6">
-          {pagination.count || books.length} books
-        </span>
+        <div className="d-flex align-items-center gap-2">
+          <div className="btn-group btn-group-sm" role="group" aria-label="Book view mode">
+            <button
+              type="button"
+              className={`btn ${showShelvesOverview ? 'btn-primary' : 'btn-outline-primary'}`}
+              onClick={() => {
+                clearFilters();
+                setViewMode('shelves');
+              }}
+            >
+              <i className="bi bi-bookshelf me-1"></i> Shelves ({shelves.length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${!showShelvesOverview ? 'btn-primary' : 'btn-outline-primary'}`}
+              onClick={() => setViewMode('books')}
+            >
+              <i className="bi bi-grid me-1"></i> All Books ({pagination.count || books.length})
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Search + Filters */}
@@ -268,8 +313,88 @@ const BookList = () => {
         </div>
       </div>
 
-      {/* Books Grid */}
-      {books.length === 0 ? (
+      {/* Selected Shelf Banner */}
+      {selectedShelfObj && (
+        <div className="selected-shelf-banner d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+          <div className="d-flex align-items-center gap-2">
+            <span className="shelf-card-icon">
+              <i className="bi bi-bookshelf"></i>
+            </span>
+            <div>
+              <div className="fw-bold">
+                {selectedShelfObj.section_name || 'Section'} · Shelf {selectedShelfObj.shelf_number}
+              </div>
+              {selectedShelfObj.label && (
+                <small className="text-muted">{selectedShelfObj.label}</small>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              setShelf('');
+              setCurrentPage(1);
+              setViewMode('shelves');
+            }}
+          >
+            <i className="bi bi-arrow-left me-1"></i> Back to All Shelves
+          </button>
+        </div>
+      )}
+
+      {/* Shelves Overview or Books Grid */}
+      {showShelvesOverview ? (
+        <div className="row">
+          {filteredShelves.map((sh) => (
+            <div key={sh.id} className="col-lg-3 col-md-4 col-sm-6 mb-4">
+              <button
+                type="button"
+                className="shelf-card h-100 w-100 text-start d-flex flex-column p-0"
+                onClick={() => {
+                  setShelf(String(sh.id));
+                  setCurrentPage(1);
+                  setViewMode('books');
+                }}
+              >
+                <div className="shelf-card-banner w-100">
+                  <span className="shelf-location-pill">
+                    <i className="bi bi-geo-alt-fill"></i>
+                    {sh.section_name || 'General'}
+                  </span>
+                  <span className="shelf-count-pill">
+                    {sh.book_count ?? 0} {sh.book_count === 1 ? 'book' : 'books'}
+                  </span>
+                </div>
+                <div className="shelf-card-body w-100">
+                  <div className="shelf-card-number">
+                    <span className="shelf-card-icon">
+                      <i className="bi bi-bookshelf"></i>
+                    </span>
+                    <span>Shelf {sh.shelf_number}</span>
+                  </div>
+                  <div className="shelf-card-label">
+                    {sh.label || 'Library Shelf'}
+                  </div>
+                  {Array.isArray(sh.categories) && sh.categories.length > 0 && (
+                    <div className="d-flex flex-wrap gap-1 mb-3">
+                      {sh.categories.map((cat) => (
+                        <span key={cat.id} className="badge bg-light text-dark border">
+                          {cat.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="shelf-card-footer">
+                    <span>Open Shelf</span>
+                    <i className="bi bi-arrow-right"></i>
+                  </div>
+                </div>
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : books.length === 0 ? (
         <div className="text-center py-5 bg-light rounded">
           <div style={{ fontSize: '4rem' }}>📚</div>
           <h4>No books found</h4>
@@ -393,7 +518,7 @@ const BookList = () => {
       )}
 
       {/* Pagination */}
-      {pagination.count > 0 && (
+      {!showShelvesOverview && pagination.count > 0 && (
         <nav className="mt-4">
           <ul className="pagination justify-content-center">
             <li

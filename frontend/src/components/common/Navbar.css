@@ -160,6 +160,32 @@
   transform: rotate(-12deg);
 }
 
+.sidebar-navbar-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 1.2rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.sidebar-navbar-toggle:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+@media (max-width: 991.98px) {
+  .sidebar-navbar-toggle {
+    display: inline-flex;
+  }
+}
+
 /* ================= LANGUAGE SWITCHER ================= */
 .lang-switcher-wrapper {
   position: relative;
@@ -351,7 +377,7 @@
     position: fixed;
     top: calc(var(--app-navbar-height) + env(safe-area-inset-top, 0px));
     right: 0;
-    width: 60%;
+    width: min(280px, 85vw);
     max-height: calc(100vh - var(--app-navbar-height));
     max-height: calc(100dvh - var(--app-navbar-height) - env(safe-area-inset-top, 0px));
     overflow-y: auto;
@@ -396,10 +422,9 @@
   .navbar-mobile-user {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    margin-top: 12px;
-    padding-top: 12px;
-    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    gap: 4px;
+    margin-top: 0;
+    padding-top: 4px;
   }
   .navbar-mobile-user a,
   .navbar-mobile-user .logout-btn {
@@ -420,7 +445,16 @@
   }
   .navbar-mobile-user a:hover,
   .navbar-mobile-user .logout-btn:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
-  .navbar-mobile-user .logout-btn { color: #fca5a5; }
+  .navbar-mobile-user .logout-btn {
+    margin-top: 6px;
+    background: rgba(239, 68, 68, 0.16);
+    color: #fecaca;
+    border: 1px solid rgba(248, 113, 113, 0.25);
+  }
+  .navbar-mobile-user .logout-btn:hover {
+    background: rgba(239, 68, 68, 0.28);
+    color: #fff;
+  }
 
   .mobile-user-header {
     display: flex;

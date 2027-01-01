@@ -39,11 +39,18 @@ const getBookTitle = (record) =>
   'Book record';
 
 const getMemberName = (record) =>
+  record.borrower_full_name ||
+  record.borrower_display_name ||
+  record.student_name ||
   record.username ||
   record.user_details?.username ||
-  record.user?.username ||
-  record.student_name ||
   'Member';
+
+const getMemberId = (record) =>
+  record.borrower_id_number ||
+  record.student_id ||
+  record.user_details?.student_id ||
+  '';
 
 const initialInspection = {
   damage_status: 'none',
@@ -485,9 +492,8 @@ export default function LibrarianDashboard() {
           type="button"
           onClick={() => setShowIssueModal(true)}
           className="lib-action text-start"
-          style={{ background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}
         >
-          <span className="lib-action-icon" style={{ backgroundColor: '#e0e7ff', color: '#4338ca' }}>
+          <span className="lib-action-icon is-indigo">
             <i className="bi bi-journal-arrow-up" />
           </span>
           <span>
@@ -866,19 +872,32 @@ export default function LibrarianDashboard() {
                 <thead>
                   <tr>
                     <th>Book</th>
-                    <th>Member</th>
-                    <th>Issue date</th>
+                    <th>Borrower</th>
+                    <th>Type</th>
+                    <th>Borrow Date</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {recent.map((item) => (
+                  {recent.map((item) => {
+                    const memberId = getMemberId(item);
+                    const isPhysical = (item.borrow_mode || 'online').toLowerCase() === 'physical';
+                    return (
                     <tr key={item.id}>
                       <td>
                         <b>{getBookTitle(item)}</b>
+                        <small>Book #{item.book?.id || item.book_details?.id || item.book_id}</small>
                       </td>
-                      <td>{getMemberName(item)}</td>
+                      <td>
+                        <span>{getMemberName(item)}</span>
+                        {memberId && <small>{memberId}</small>}
+                      </td>
+                      <td>
+                        <span className={`lib-type-pill ${isPhysical ? 'physical' : 'online'}`}>
+                          {isPhysical ? 'Physical' : 'Online'}
+                        </span>
+                      </td>
                       <td>{formatDate(item.issue_date)}</td>
                       <td>
                         <span className={`lib-status ${item.status}`}>
@@ -888,7 +907,7 @@ export default function LibrarianDashboard() {
                       <td>
                         <button
                           type="button"
-                          className="btn btn-sm btn-outline-info py-0 px-2"
+                          className="btn btn-sm btn-outline-primary py-1 px-2"
                           onClick={() => setReadingBook(item.book || item.book_details || { id: item.book_id, title: getBookTitle(item) })}
                           title="Open and read real book content"
                         >
@@ -896,7 +915,7 @@ export default function LibrarianDashboard() {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  );})}
                 </tbody>
               </table>
             </div>

@@ -1,17 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { useRbac } from '../../context/RbacContext';
 import { useTheme } from '../../context/ThemeContext';
 import LanguageSwitcher from './LanguageSwitcher';
 import NotificationBell from './NotificationBell';
 import './Navbar.css';
 
-const Navbar = () => {
+const Navbar = ({ showSidebar = false, sidebarExpanded = false, onToggleSidebar }) => {
   const { user, logout, isAuthenticated } = useAuth();
   const { t } = useLanguage();
-  const { hasPermission, roles: rbacRoles } = useRbac();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -70,7 +68,7 @@ const Navbar = () => {
     <Link className="navbar-brand" to="/">
       <span className="navbar-logo">📚</span>
       <span className="brand-text">
-        <strong>MAU Smart Library</strong>
+        <strong>Smart LMS</strong>
         <small>AI Based Library</small>
       </span>
     </Link>
@@ -99,6 +97,8 @@ const Navbar = () => {
           <div className={`navbar-menu ${mobileOpen ? 'open' : ''}`}>
             {/* Desktop-only controls */}
             <div className="navbar-actions d-none d-lg-flex align-items-center gap-2 ms-auto">
+              <Link to="/" className="nav-btn nav-btn--ghost">{t('nav.home')}</Link>
+              <Link to="/about" className="nav-btn nav-btn--ghost">{t('nav.about')}</Link>
               <LanguageSwitcher />
               <ThemeToggle />
               <Link to="/login" className="nav-btn nav-btn--ghost">{t('nav.login')}</Link>
@@ -107,6 +107,12 @@ const Navbar = () => {
 
             {/* Mobile-only links */}
             <div className="navbar-mobile-user d-lg-none">
+              <Link to="/" className="nav-mobile-link">
+                <i className="bi bi-house-door me-2" /> {t('nav.home')}
+              </Link>
+              <Link to="/about" className="nav-mobile-link">
+                <i className="bi bi-info-circle me-2" /> {t('nav.about')}
+              </Link>
               <Link to="/login" className="nav-mobile-link">
                 <i className="bi bi-box-arrow-in-right me-2" /> {t('nav.login')}
               </Link>
@@ -123,8 +129,22 @@ const Navbar = () => {
   /* ================= LOGGED IN ================= */
   return (
     <nav className="app-navbar">
-      <div className="navbar-inner container">
-        {Brand}
+      <div className="navbar-inner container-fluid px-3 px-lg-4">
+        <div className="d-flex align-items-center gap-2">
+          {showSidebar && (
+            <button
+              type="button"
+              className="sidebar-navbar-toggle"
+              onClick={onToggleSidebar}
+              aria-label={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
+              aria-expanded={sidebarExpanded}
+              title={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
+            >
+              <i className={`bi ${sidebarExpanded ? 'bi-layout-sidebar-inset' : 'bi-list'}`} />
+            </button>
+          )}
+          {Brand}
+        </div>
 
         <div className="navbar-mobile-actions">
           <LanguageSwitcher />
@@ -133,47 +153,22 @@ const Navbar = () => {
           <button
             className="mobile-toggle"
             onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Toggle menu"
+            aria-label="Account menu"
             aria-expanded={mobileOpen}
           >
-            <i className={`bi ${mobileOpen ? 'bi-x-lg' : 'bi-list'}`} />
+            <i className={`bi ${mobileOpen ? 'bi-x-lg' : 'bi-person-circle'}`} />
           </button>
         </div>
 
-        <div className={`navbar-menu ${mobileOpen ? 'open' : ''}`}>
-          <ul className="navbar-links">
-            {(rbacRoles.length === 0 || hasPermission('books.view')) && (
-              <li><NavLink to="/books">{t('nav.books')}</NavLink></li>
-            )}
-            {(rbacRoles.length === 0 || hasPermission('borrowing.view')) && (
-              <li><NavLink to="/borrowings">{t('nav.myBorrowings')}</NavLink></li>
-            )}
-            {(rbacRoles.length === 0 || hasPermission('digital_resources.view')) && (
-              <li><NavLink to="/digital">{t('nav.digital')}</NavLink></li>
-            )}
-            {(rbacRoles.length === 0 || hasPermission('fines.view')) && (
-              <li><NavLink to="/fines">Fines</NavLink></li>
-            )}
-            {isStaff && (
-              <li><NavLink to="/digital-officer/dashboard">{t('nav.digitalManagement')}</NavLink></li>
-            )}
-            {(user?.role === 'admin' && rbacRoles.length === 0) || hasPermission('users.manage') ? (
-              <li>
-                <NavLink to="/users">
-                  <i className="bi bi-people me-1" /> {t('nav.users')}
-                </NavLink>
-              </li>
-            ) : null}
-          </ul>
-
-          {/* Mobile-only user block */}
+        <div className={`navbar-menu justify-content-lg-end ${mobileOpen ? 'open' : ''}`}>
+          {/* Mobile-only account block */}
           <div className="navbar-mobile-user">
             <div className="mobile-user-header">
               <i className="bi bi-person-circle me-2" />
               <span>{user?.first_name || user?.username}</span>
             </div>
             <Link to="/profile"><i className="bi bi-person me-2" /> {t('nav.profile')}</Link>
-            <Link to="/notifications"><i className="bi bi-bell me-2" /> {t('nav.notifications')}</Link>
+            <Link to="/about"><i className="bi bi-info-circle me-2" /> {t('nav.about')}</Link>
             <Link to="/change-password"><i className="bi bi-key me-2" /> {t('nav.changePassword')}</Link>
             <button className="logout-btn" onClick={handleLogout}>
               <i className="bi bi-box-arrow-right me-2" /> {t('nav.logout')}
@@ -181,9 +176,10 @@ const Navbar = () => {
           </div>
 
           {/* Desktop right cluster */}
-          <ul className="navbar-right">
+          <ul className="navbar-right ms-auto">
             <li><LanguageSwitcher /></li>
             <li><NotificationBell /></li>
+            <li><ThemeToggle /></li>
             <li className="profile-wrapper" ref={dropdownRef}>
               <button
                 className="profile-button"
@@ -216,6 +212,11 @@ const Navbar = () => {
                   <li>
                     <Link className="dropdown-item" to="/notifications">
                       <i className="bi bi-bell me-2" /> {t('nav.notifications')}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link className="dropdown-item" to="/about">
+                      <i className="bi bi-info-circle me-2" /> {t('nav.about')}
                     </Link>
                   </li>
                   <li>

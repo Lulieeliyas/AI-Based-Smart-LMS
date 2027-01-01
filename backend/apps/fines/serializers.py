@@ -209,19 +209,50 @@ class FinePaymentSerializer(serializers.ModelSerializer):
     fine_description = serializers.CharField(
         source="fine.description", read_only=True
     )
+    fine_amount = serializers.DecimalField(
+        source="fine.amount", max_digits=10, decimal_places=2, read_only=True
+    )
+    fine_paid_amount = serializers.DecimalField(
+        source="fine.paid_amount", max_digits=10, decimal_places=2, read_only=True
+    )
+    fine_outstanding_balance = serializers.DecimalField(
+        source="fine.outstanding_balance", max_digits=10, decimal_places=2, read_only=True
+    )
+    fine_status = serializers.CharField(
+        source="fine.status", read_only=True
+    )
     payment_method_name = serializers.CharField(
         source="payment_method.name", read_only=True
     )
+    payment_method_account = serializers.CharField(
+        source="payment_method.account_number", read_only=True
+    )
+    review_note = serializers.SerializerMethodField()
+    reviewed_by = serializers.SerializerMethodField()
 
     class Meta:
         model = FinePayment
         fields = (
-            "id", "fine", "fine_reason", "fine_description", "user", "user_username",
-            "amount", "currency", "provider", "payment_method", "payment_method_name",
+            "id", "fine", "fine_reason", "fine_description",
+            "fine_amount", "fine_paid_amount", "fine_outstanding_balance", "fine_status",
+            "user", "user_username",
+            "amount", "currency", "provider", "payment_method",
+            "payment_method_name", "payment_method_account",
             "tx_ref", "provider_reference", "status", "checkout_url", "receipt",
+            "review_note", "reviewed_by",
             "verified_at", "created_at", "updated_at",
         )
         read_only_fields = fields
+
+    def get_review_note(self, obj):
+        if isinstance(obj.provider_response, dict):
+            return obj.provider_response.get("note") or ""
+        return ""
+
+    def get_reviewed_by(self, obj):
+        if isinstance(obj.provider_response, dict):
+            return obj.provider_response.get("reviewed_by") or ""
+        return ""
 
 
 class FineExtensionRequestSerializer(serializers.ModelSerializer):

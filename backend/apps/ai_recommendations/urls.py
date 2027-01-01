@@ -11,6 +11,8 @@ from .views import (
     ModelStatusView,
     AskAiLibrarianView,
     AiStatusView,
+    DigitalRecommendationsView,
+    RecordDigitalActivityView,
 )
 
 urlpatterns = [
@@ -25,4 +27,6 @@ urlpatterns = [
     path("status/", ModelStatusView.as_view(), name="rec-status"),
     path("ask-ai/", AskAiLibrarianView.as_view(), name="rec-ask-ai"),
     path("ai-status/", AiStatusView.as_view(), name="rec-ai-status"),
+    path("digital/", DigitalRecommendationsView.as_view(), name="rec-digital"),
+    path("digital/activity/", RecordDigitalActivityView.as_view(), name="rec-digital-activity"),
 ]

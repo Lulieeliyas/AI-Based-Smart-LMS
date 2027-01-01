@@ -57,3 +57,30 @@ body {
 .app-navbar .dropdown-menu {
   z-index: 1055;
 }
+
+/* ================================================================
+   MODERN SIDEBAR + MAIN CONTENT LAYOUT
+   ================================================================ */
+.app-main-layout {
+  display: flex;
+  flex: 1 0 auto;
+  width: 100%;
+  transition: padding-left 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.app-main-content {
+  min-width: 0;
+  max-width: 1440px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (min-width: 992px) {
+  .app-main-layout.has-sidebar {
+    padding-left: 68px;
+  }
+
+  .app-main-layout.has-sidebar.sidebar-expanded {
+    padding-left: 264px;
+  }
+}

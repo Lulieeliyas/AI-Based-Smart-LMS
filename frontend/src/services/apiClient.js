@@ -57,7 +57,9 @@ function processQueue(error, token = null) {
   failedQueue = [];
 }
 
-function clearAuthAndRedirect() {
+function clearAuthAndRedirect(
+  message = 'Your session has expired. Please log in again.'
+) {
   localStorage.removeItem('access_token');
   localStorage.removeItem('refresh_token');
   localStorage.removeItem('user_data');
@@ -65,7 +67,7 @@ function clearAuthAndRedirect() {
   delete apiClient.defaults.headers.common.Authorization;
 
   if (!window.location.pathname.includes('/login')) {
-    toast.error('Your session has expired. Please log in again.');
+    toast.error(message, { toastId: 'session-expired' });
     window.location.assign('/login');
   }
 }
@@ -106,6 +108,15 @@ apiClient.interceptors.response.use(
       /\/(login|register|token\/refresh)\/?$/i.test(requestUrl);
 
     if (status === 401 && !isAuthEndpoint) {
+      // If another browser signed in with this account, log out immediately without refreshing.
+      if (error.response?.data?.code === 'session_invalidated') {
+        clearAuthAndRedirect(
+          error.response?.data?.detail ||
+            'You were logged out because your account was signed in from another browser.'
+        );
+        return Promise.reject(error);
+      }
+
       // Do not retry a request more than once.
       if (originalRequest._retry) {
         return Promise.reject(error);
@@ -167,7 +178,12 @@ apiClient.interceptors.response.use(
         return await apiClient(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        clearAuthAndRedirect();
+        const refreshMsg =
+          refreshError.response?.data?.code === 'session_invalidated'
+            ? refreshError.response?.data?.detail ||
+              'You were logged out because your account was signed in from another browser.'
+            : undefined;
+        clearAuthAndRedirect(refreshMsg);
 
         return Promise.reject(refreshError);
       } finally {

@@ -1016,8 +1016,8 @@ def get_user_workspace_payload(user):
         serialized_nav = NavigationItemSerializer(item).data
         serialized_nav['children'] = [
             NavigationItemSerializer(child).data
-            for child in item.children.filter(is_active=True, is_visible=True)
-            if _can_see_nav(child)
+            for child in item.children.all()
+            if child.is_active and child.is_visible and _can_see_nav(child)
         ]
         navigation.append(serialized_nav)
 

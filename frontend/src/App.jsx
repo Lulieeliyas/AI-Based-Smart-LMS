@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -9,52 +9,57 @@ import ProtectedRoute from './components/common/ProtectedRoute';
 import RoleDashboard from './components/common/RoleDashboard';
 import AdminSidebar from './components/common/AdminSidebar';
 import Login from './components/auth/Login';
-import Register from './components/auth/Register';
-import ForgotPassword from './components/auth/Forgotpassword';
-import ResetPasswordConfirm from './components/auth/ResetPasswordConfirm';
-import VerifyEmail from './components/auth/VerifyEmail';
-import ResetPasswordOTP from './components/auth/ResetPasswordOTP';
-import AccountCreatedSuccess from './components/auth/AccountCreatedSuccess';
-
-// Books & Borrowing
-import ShelfManagement from './components/books/ShelfManagement';
-import LocationManager from './components/books/LocationManager';
-import BookList from './components/books/BookList';
-import BookDetails from './components/books/BookDetails';
-import BookManagement from './components/books/BookManagement';
-import BorrowHistory from './components/borrowing/BorrowHistory';
-import BorrowingRecordsPage from './components/borrowing/BorrowingRecordsPage';
-
-// Fines & Payments (Fixed duplicate import)
-import FineManagement from './components/fines/FineManagement';
-import PaymentResult from './components/fines/PaymentResult';
-
-// Dashboards
-import Dashboard from './components/dashboard/Dashboard';
-import AdminDashboard from './components/dashboard/AdminDashboard';
-import StudentDashboard from './components/dashboard/StudentDashboard';
-import LibrarianDashboard from './components/dashboard/LibrarianDashboard';
-import AssignedStaffDashboard from './components/dashboard/AssignedStaffDashboard';
-import DigitalOfficerDashboard from "./pages/digital-officer/DigitalOfficerDashboard";
-
-// Other
-import Recommendations from './components/recommendations/Recommendations';
-import DigitalResources from './components/digital/DigitalResources';
-import Reports from './components/reports/Reports';
 import PublicDashboard from './components/public/PublicDashboard';
-import PublicBooks from './components/public/PublicBooks';
-import PublicBookDetail from './components/public/PublicBookDetail';
-import UserProfile from './components/users/UserProfile';
-import UserManagement from './components/users/UserManagement';
-import ChangePassword from './components/users/ChangePassword';
-import Notifications from './components/notifications/Notifications';
-import BackupManagement from './components/admin/BackupManagement';
-import RestoreLogs from './components/admin/RestoreLogs';
-import SystemSettings from './components/admin/SystemSettings';
-import AuditLogs from './components/admin/AuditLogs';
-import RbacStudioPage from './pages/admin/rbac/RbacStudioPage';
-import DynamicDashboardPage from './pages/rbac/DynamicDashboardPage';
-import DynamicCustomPage from './pages/rbac/DynamicCustomPage';
+
+// Lazy-loaded Auth & Public routes
+const Register = lazy(() => import('./components/auth/Register'));
+const ForgotPassword = lazy(() => import('./components/auth/Forgotpassword'));
+const ResetPasswordConfirm = lazy(() => import('./components/auth/ResetPasswordConfirm'));
+const VerifyEmail = lazy(() => import('./components/auth/VerifyEmail'));
+const ResetPasswordOTP = lazy(() => import('./components/auth/ResetPasswordOTP'));
+const AccountCreatedSuccess = lazy(() => import('./components/auth/AccountCreatedSuccess'));
+const PublicBooks = lazy(() => import('./components/public/PublicBooks'));
+const PublicBookDetail = lazy(() => import('./components/public/PublicBookDetail'));
+const AboutPage = lazy(() => import('./pages/about/AboutPage'));
+const AboutFeaturesPage = lazy(() => import('./pages/about/AboutFeaturesPage'));
+const AboutTeamPage = lazy(() => import('./pages/about/AboutTeamPage'));
+
+// Lazy-loaded Books & Borrowing
+const ShelfManagement = lazy(() => import('./components/books/ShelfManagement'));
+const LocationManager = lazy(() => import('./components/books/LocationManager'));
+const BookList = lazy(() => import('./components/books/BookList'));
+const BookDetails = lazy(() => import('./components/books/BookDetails'));
+const BookManagement = lazy(() => import('./components/books/BookManagement'));
+const BorrowHistory = lazy(() => import('./components/borrowing/BorrowHistory'));
+const BorrowingRecordsPage = lazy(() => import('./components/borrowing/BorrowingRecordsPage'));
+
+// Lazy-loaded Fines & Payments
+const FineManagement = lazy(() => import('./components/fines/FineManagement'));
+const PaymentResult = lazy(() => import('./components/fines/PaymentResult'));
+
+// Lazy-loaded Dashboards
+const Dashboard = lazy(() => import('./components/dashboard/Dashboard'));
+const AdminDashboard = lazy(() => import('./components/dashboard/AdminDashboard'));
+const StudentDashboard = lazy(() => import('./components/dashboard/StudentDashboard'));
+const LibrarianDashboard = lazy(() => import('./components/dashboard/LibrarianDashboard'));
+const AssignedStaffDashboard = lazy(() => import('./components/dashboard/AssignedStaffDashboard'));
+const DigitalOfficerDashboard = lazy(() => import('./pages/digital-officer/DigitalOfficerDashboard'));
+
+// Lazy-loaded Other & Admin Panels
+const Recommendations = lazy(() => import('./components/recommendations/Recommendations'));
+const DigitalResources = lazy(() => import('./components/digital/DigitalResources'));
+const Reports = lazy(() => import('./components/reports/Reports'));
+const UserProfile = lazy(() => import('./components/users/UserProfile'));
+const UserManagement = lazy(() => import('./components/users/UserManagement'));
+const ChangePassword = lazy(() => import('./components/users/ChangePassword'));
+const Notifications = lazy(() => import('./components/notifications/Notifications'));
+const BackupManagement = lazy(() => import('./components/admin/BackupManagement'));
+const RestoreLogs = lazy(() => import('./components/admin/RestoreLogs'));
+const SystemSettings = lazy(() => import('./components/admin/SystemSettings'));
+const AuditLogs = lazy(() => import('./components/admin/AuditLogs'));
+const RbacStudioPage = lazy(() => import('./pages/admin/rbac/RbacStudioPage'));
+const DynamicDashboardPage = lazy(() => import('./pages/rbac/DynamicDashboardPage'));
+const DynamicCustomPage = lazy(() => import('./pages/rbac/DynamicCustomPage'));
 
 // Styles
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -63,23 +68,56 @@ import './App.css';
 
 function App() {
     const { user, isAuthenticated } = useAuth();
-    const [sidebarExpanded, setSidebarExpanded] = useState(false);
+    const [sidebarExpanded, setSidebarExpanded] = useState(() => {
+        if (typeof window !== 'undefined') {
+            return localStorage.getItem('sidebar_expanded') === 'true';
+        }
+        return false;
+    });
     const showSidebar = Boolean(isAuthenticated && user);
-    const toggleSidebar = () => setSidebarExpanded(!sidebarExpanded);
+    const toggleSidebar = () => {
+        setSidebarExpanded((prev) => {
+            const next = !prev;
+            try {
+                localStorage.setItem('sidebar_expanded', String(next));
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+    };
 
     return (
         <>
             <div className="d-flex flex-column min-vh-100">
-                <Navbar />
+                <Navbar
+                    showSidebar={showSidebar}
+                    sidebarExpanded={sidebarExpanded}
+                    onToggleSidebar={toggleSidebar}
+                />
                 <div className={`app-main-layout ${showSidebar ? 'has-sidebar' : ''} ${sidebarExpanded ? 'sidebar-expanded' : ''}`}>
                     {showSidebar && <AdminSidebar user={user} expanded={sidebarExpanded} onToggle={toggleSidebar} />}
-                    <main className="container flex-grow-1 mt-4 app-main-content">
+                    <main className="container-fluid px-3 px-lg-4 flex-grow-1 mt-4 app-main-content">
+                        <Suspense
+                            fallback={
+                                <div className="d-flex justify-content-center align-items-center py-5">
+                                    <div className="spinner-border text-primary" role="status">
+                                        <span className="visually-hidden">Loading...</span>
+                                    </div>
+                                </div>
+                            }
+                        >
                         <Routes>
                             {/* Public & Auth Routes */}
                             <Route path="/" element={<RoleDashboard />} />
                             <Route path="/public" element={<PublicDashboard />} />
                             <Route path="/public/books" element={<PublicBooks />} />
                             <Route path="/public/books/:id" element={<PublicBookDetail />} />
+                            <Route path="/about" element={<AboutPage />} />
+                            <Route path="/about/features" element={<AboutFeaturesPage />} />
+                            <Route path="/about/modules" element={<Navigate to="/about/features" replace />} />
+                            <Route path="/about/team" element={<AboutTeamPage />} />
+                            <Route path="/about/architecture" element={<Navigate to="/about/team" replace />} />
                             <Route path="/login" element={<Login />} />
                             <Route path="/register" element={<Register />} />
                             <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -92,7 +130,7 @@ function App() {
                             <Route path="/admin/dashboard" element={<ProtectedRoute allowedRoles={['admin']}><AdminDashboard /></ProtectedRoute>} />
                             <Route path="/librarian/dashboard" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><LibrarianDashboard /></ProtectedRoute>} />
                             <Route path="/assigned-staff/dashboard" element={<ProtectedRoute allowedRoles={['librarian', 'admin']}><AssignedStaffDashboard /></ProtectedRoute>} />
-                            <Route path="/digital-officer/dashboard" element={<ProtectedRoute allowedRoles={['digital_officer', 'librarian', 'admin']}><DigitalOfficerDashboard /></ProtectedRoute>} />
+                            <Route path="/digital-officer/dashboard" element={<ProtectedRoute allowedRoles={['digital_officer', 'admin']}><DigitalOfficerDashboard /></ProtectedRoute>} />
                             <Route path="/staff/dashboard" element={<ProtectedRoute allowedRoles={['academic_staff', 'admin']}><Dashboard /></ProtectedRoute>} />
                             <Route path="/student/dashboard" element={<ProtectedRoute allowedRoles={['student', 'guest', 'admin']}><StudentDashboard /></ProtectedRoute>} />
                             <Route path="/dashboard" element={<ProtectedRoute><RoleDashboard /></ProtectedRoute>} />
@@ -139,9 +177,13 @@ function App() {
                             {/* Fallback */}
                             <Route path="*" element={<Navigate to="/" replace />} />
                         </Routes>
+                        </Suspense>
                     </main>
                 </div>
-                <Footer />
+                <Footer
+                    showSidebar={showSidebar}
+                    sidebarExpanded={sidebarExpanded}
+                />
             </div>
             <ToastContainer position="top-right" autoClose={3000} />
         </>

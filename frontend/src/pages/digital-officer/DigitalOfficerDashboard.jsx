@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import digitalService, { toAbsoluteUrl } from "../../services/digitalService";
 import ResourceViewer from "../../components/digital/ResourceViewer";
 import {
@@ -440,7 +440,7 @@ export default function DigitalOfficerDashboard() {
         </header>
 
         <div className="dr-content">
-          <div className="dr-heading">
+          <div className="dr-heading d-flex flex-wrap align-items-center justify-content-between gap-3">
             <div>
               <div className="dr-eyebrow">LIBRARY WORKSPACE</div>
               <h1>
@@ -451,6 +451,14 @@ export default function DigitalOfficerDashboard() {
                 Curate, review, and publish digital resources and hardware
                 inventory with a single unified workflow.
               </p>
+            </div>
+            <div className="d-flex flex-wrap gap-2">
+              <Link to="/borrowings" className="btn btn-outline-primary rounded-pill px-3 fw-semibold">
+                <i className="bi bi-clock-history me-1" /> My Borrowed Books
+              </Link>
+              <Link to="/books" className="btn btn-outline-secondary rounded-pill px-3 fw-semibold">
+                <i className="bi bi-book me-1" /> Browse Books
+              </Link>
             </div>
           </div>
 

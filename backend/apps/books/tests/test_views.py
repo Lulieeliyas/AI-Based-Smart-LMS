@@ -62,6 +62,25 @@ class BookAPITests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_guest_user_only_sees_public_books_and_cannot_access_private_book(self):
+        guest = User.objects.create_user(
+            username="guest1",
+            email="guest1@example.com",
+            password="TestPass!2026",
+            role="guest",
+        )
+        self.client.force_authenticate(user=guest)
+
+        list_res = self.client.get("/api/books/books/")
+        self.assertEqual(list_res.status_code, 200)
+        books = list_res.data["results"] if isinstance(list_res.data, dict) else list_res.data
+        book_ids = [book["id"] for book in books]
+        self.assertIn(self.public_book.id, book_ids)
+        self.assertNotIn(self.private_book.id, book_ids)
+
+        detail_res = self.client.get(f"/api/books/books/{self.private_book.id}/")
+        self.assertEqual(detail_res.status_code, 403)
+
     def test_student_can_view_books(self):
         self.client.force_authenticate(user=self.student)
 

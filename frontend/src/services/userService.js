@@ -97,8 +97,8 @@ deleteAuthorizedUser: (id) => {
   );
 },
 
-  getUsers: () => {
-  return apiClient.get('/users/users/');
+  getUsers: (params = {}) => {
+  return apiClient.get('/users/users/', { params });
 },
   
   getUser: (userId) => {

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import digitalService, { toAbsoluteUrl } from '../../services/digitalService';
+import recommendationService from '../../services/recommendationService';
 import ResourceViewer from './ResourceViewer';
 import {
   detectFileType,
@@ -102,9 +103,9 @@ const getActionLabel = (resource) => {
 };
 
 const DigitalResources = () => {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const [searchParams] = useSearchParams();
-  const targetResourceId = searchParams.get('resource_id');
+  const targetResourceId = searchParams.get('resource_id') || searchParams.get('resource');
   const [resources, setResources] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stats, setStats] = useState(null);
@@ -131,7 +132,7 @@ const DigitalResources = () => {
     catch { return []; }
   });
 
-  const isOfficer = user?.role === 'digital_officer' || user?.role === 'admin' || user?.role === 'librarian';
+  const isOfficer = user?.role === 'digital_officer' || user?.role === 'admin';
 
   useEffect(() => {
     fetchResources();
@@ -181,12 +182,41 @@ const DigitalResources = () => {
     } catch {}
   };
 
+  const trackDigitalActivity = (resourceId, activityType) => {
+    if (!isAuthenticated || !resourceId) return;
+    recommendationService.recordDigitalActivity(resourceId, activityType).catch(() => {});
+  };
+
   const toggleFavorite = (id) => {
     const exists = favorites.includes(id);
     const updated = exists ? favorites.filter(x => x !== id) : [...favorites, id];
     setFavorites(updated);
     localStorage.setItem('library_favorites', JSON.stringify(updated));
     toast.info(exists ? 'Removed from favorites' : 'Saved to favorites ⭐');
+    trackDigitalActivity(id, exists ? 'unfavorite' : 'favorite');
+  };
+
+  const handleShare = async (resource) => {
+    const shareUrl = `${window.location.origin}/digital?resource=${resource.id}`;
+    trackDigitalActivity(resource.id, 'share');
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: resource.title || 'Digital Resource',
+          text: resource.description || 'Check out this digital resource from Smart LMS',
+          url: shareUrl,
+        });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success('Share link copied to clipboard!');
+        return;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+    window.prompt('Copy this link to share:', shareUrl);
   };
 
   const handleChange = async (e) => {
@@ -731,9 +761,21 @@ const DigitalResources = () => {
                   <div className="dr-card-actions">
                     <button
                       className="dr-act dr-act-primary"
-                      onClick={() => setViewingResource(resource)}
+                      onClick={() => {
+                        trackDigitalActivity(resource.id, 'view');
+                        setViewingResource(resource);
+                      }}
                     >
                       {getActionLabel(resource)}
+                    </button>
+                    <button
+                      type="button"
+                      className="dr-act dr-act-icon"
+                      onClick={() => handleShare(resource)}
+                      title="Share resource"
+                      aria-label={`Share ${resource.title}`}
+                    >
+                      🔗
                     </button>
                     {isOfficer && (
                       <>

@@ -34,6 +34,8 @@ export const UI_TRANSLATIONS = {
       logout: 'Logout',
       login: 'Login',
       register: 'Register',
+      home: 'Home',
+      about: 'About',
     },
     notifications: {
       title: 'Notifications',
@@ -153,6 +155,8 @@ export const UI_TRANSLATIONS = {
       logout: 'ውጣ',
       login: 'ግባ',
       register: 'ተመዝገብ',
+      home: 'መነሻ',
+      about: 'ስለ ስርዓቱ',
     },
     notifications: {
       title: 'ማሳወቂያዎች',
@@ -272,6 +276,8 @@ export const UI_TRANSLATIONS = {
       logout: 'Ba’i',
       login: 'Seeni',
       register: 'Galmaa’i',
+      home: 'Fuula Jalqabaa',
+      about: "Waa'ee Sirnaa",
     },
     notifications: {
       title: 'Beeksisawwan',

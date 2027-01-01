@@ -7,7 +7,7 @@ from django.http import FileResponse, Http404, HttpResponseForbidden
 from django.views.static import serve as django_static_serve
 from rest_framework import permissions
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from rest_framework_simplejwt.views import TokenRefreshView
+from apps.users.views import SingleSessionTokenRefreshView
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 
@@ -35,8 +35,9 @@ def protected_book_media_serve(request, subpath):
                 except Exception:
                     user = None
 
-            if book.is_private and (not user or not user.is_authenticated):
-                return HttpResponseForbidden("Authentication required to access private book files.")
+            is_guest = getattr(user, "role", None) == "guest"
+            if book.is_private and (not user or not user.is_authenticated or is_guest):
+                return HttpResponseForbidden("Authentication with a registered account is required to access private book files.")
 
             is_staff = bool(
                 user and user.is_authenticated and getattr(user, "role", "") in ("librarian", "admin")
@@ -64,7 +65,7 @@ urlpatterns = [
     path('api/users/public/', include('apps.users.public_urls')),
     # API URLs
     path('api/users/', include('apps.users.urls')),
-    path('api/users/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('api/users/token/refresh/', SingleSessionTokenRefreshView.as_view(), name='token_refresh'),
     path('api/books/', include('apps.books.urls')),
     path('api/borrowing/', include('apps.borrowing.urls')),
     path('api/recommendations/', include('apps.ai_recommendations.urls')),

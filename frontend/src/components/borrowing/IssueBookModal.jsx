@@ -11,9 +11,11 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
   const [loadingData, setLoadingData] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
   const [borrowerMode, setBorrowerMode] = useState('existing'); // 'existing' | 'walkin'
   const [selectedBookId, setSelectedBookId] = useState(initialBook?.id ? String(initialBook.id) : '');
   const [selectedUserId, setSelectedUserId] = useState('');
+  const [issueDate, setIssueDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [dueDays, setDueDays] = useState('14');
   const [customDueDate, setCustomDueDate] = useState('');
   const [searchBook, setSearchBook] = useState('');
@@ -33,7 +35,7 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
       try {
         const [booksRes, usersRes] = await Promise.all([
           bookService.getBooks({ page_size: 1000 }),
-          userService.getUsers(),
+          userService.getUsers({ page_size: 1000 }),
         ]);
 
         const booksData = booksRes.data?.results || booksRes.data || [];
@@ -82,10 +84,11 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
 
   const computedDueDate = useMemo(() => {
     if (customDueDate) return customDueDate;
-    const d = new Date();
-    d.setDate(d.getDate() + Number(dueDays || 14));
-    return d.toISOString().split('T')[0];
-  }, [customDueDate, dueDays]);
+    const base = issueDate ? new Date(`${issueDate}T00:00:00`) : new Date();
+    if (Number.isNaN(base.getTime())) return todayStr;
+    base.setDate(base.getDate() + Number(dueDays || 14));
+    return base.toISOString().split('T')[0];
+  }, [customDueDate, dueDays, issueDate, todayStr]);
 
   const isIdentityComplete = Boolean(
     regForm.full_name.trim() &&
@@ -99,6 +102,8 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
     !submitting &&
       !loadingData &&
       selectedBookId &&
+      issueDate &&
+      computedDueDate &&
       (borrowerMode === 'walkin' || selectedUserId) &&
       isIdentityComplete
   );
@@ -117,7 +122,22 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
     }
 
     if (!regForm.full_name.trim() || !regForm.id_number.trim() || !regForm.email.trim() || !regForm.phone.trim()) {
-      toast.error('Full name, ID number, email, and phone number are required for physical registration.');
+      toast.error('Full name, Student/Borrower ID, email, and phone number are required for physical registration.');
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regForm.email.trim())) {
+      toast.error('Please enter a valid email address.');
+      return;
+    }
+
+    if (!issueDate) {
+      toast.error('Please select a borrowing date.');
+      return;
+    }
+
+    if (computedDueDate < issueDate) {
+      toast.error('Expected return date cannot be earlier than the borrowing date.');
       return;
     }
 
@@ -134,8 +154,9 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
     setSubmitting(true);
     try {
       const payload = {
-        book_id: selectedBookId,
-        user_id: borrowerMode === 'existing' ? selectedUserId : undefined,
+        book_id: Number(selectedBookId),
+        user_id: borrowerMode === 'existing' ? Number(selectedUserId) : undefined,
+        issue_date: issueDate,
         due_days: customDueDate ? undefined : Number(dueDays),
         due_date: customDueDate || undefined,
         direct_issue: true,
@@ -145,9 +166,9 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
         phone: regForm.phone.trim(),
         book_code: regForm.book_code.trim(),
       };
-      const res = await borrowingService.directIssueBook(payload);
+      const res = await borrowingService.directIssue(payload);
       toast.success(
-        `Physical book "${selectedBook?.title || 'Selected Book'}" issued to ${regForm.full_name}!`
+        `Physical book "${selectedBook?.title || 'Selected Book'}" (ID #${selectedBookId}) registered and issued to ${regForm.full_name.trim()}!`
       );
       if (onSuccess) onSuccess(res.data || res);
       onClose();
@@ -258,7 +279,7 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
                         {selectedBook ? selectedBook.title : 'Choose a book'}
                       </div>
                       <div className="small text-primary fw-semibold text-truncate">
-                        {regForm.book_code || 'Book code'}
+                        {selectedBook ? `Book ID #${selectedBook.id} • ${regForm.book_code || 'Code'}` : (regForm.book_code || 'Book ID & code')}
                       </div>
                     </div>
                   </div>
@@ -297,7 +318,7 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
                     }}
                   >
                     <i className="bi bi-person-plus"></i>
-                    Walk-in Borrower Registration
+                    Physically Borrower Registration
                   </button>
                 </div>
 
@@ -510,10 +531,24 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
                 <div className="borrow-reg-card">
                   <div className="borrow-reg-section-label">
                     <span className="borrow-reg-step-num">{borrowerMode === 'existing' ? '4' : '3'}</span>
-                    Loan Duration &amp; Return Date
+                    Borrowing Date &amp; Expected Return Date
                   </div>
-                  <div className="row g-3 align-items-center">
-                    <div className="col-md-7">
+                  <div className="row g-3 align-items-end">
+                    <div className="col-md-4">
+                      <label className="form-label fw-semibold small mb-1">Borrowing Date *</label>
+                      <div className="borrow-reg-input-wrap">
+                        <i className="bi bi-calendar-event"></i>
+                        <input
+                          type="date"
+                          className="form-control"
+                          value={issueDate}
+                          onChange={(e) => setIssueDate(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div className="col-md-4">
+                      <label className="form-label fw-semibold small mb-1">Loan Duration</label>
                       <div className="d-flex gap-2 flex-wrap">
                         {['7', '14', '30', '60'].map((days) => (
                           <button
@@ -527,20 +562,22 @@ export default function IssueBookModal({ onClose, onSuccess, initialBook = null 
                               setCustomDueDate('');
                             }}
                           >
-                            {days} Days
+                            {days}d
                           </button>
                         ))}
                       </div>
                     </div>
-                    <div className="col-md-5">
+                    <div className="col-md-4">
+                      <label className="form-label fw-semibold small mb-1">Expected Return Date *</label>
                       <div className="borrow-reg-input-wrap">
                         <i className="bi bi-calendar3"></i>
                         <input
                           type="date"
                           className="form-control"
-                          min={new Date().toISOString().split('T')[0]}
-                          value={customDueDate}
+                          min={issueDate || todayStr}
+                          value={customDueDate || computedDueDate}
                           onChange={(e) => setCustomDueDate(e.target.value)}
+                          required
                         />
                       </div>
                     </div>

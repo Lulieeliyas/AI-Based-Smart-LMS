@@ -304,7 +304,10 @@ function AttractiveVideoPlayer({
   const seek = (time) => {
     const v = videoRef.current;
     if (!v) return;
-    const clamped = Math.max(0, Math.min(time, v.duration || 0));
+    const mediaDuration =
+      Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+    const maxTime = mediaDuration > 0 ? mediaDuration : Math.max(0, time);
+    const clamped = Math.max(0, Math.min(time, maxTime));
     v.currentTime = clamped;
     setCurrentTime(clamped);
   };
@@ -419,16 +422,22 @@ function AttractiveVideoPlayer({
       ref={containerRef}
       className="rv-video-wrap"
       onMouseMove={handleMouseMove}
+      onTouchStart={handleMouseMove}
       onMouseLeave={() => isPlaying && setShowControls(false)}
     >
       <video
         ref={videoRef}
         src={url}
+        playsInline
+        preload="metadata"
         className="rv-video-element"
         onClick={togglePlay}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onTimeUpdate={handleTimeUpdate}
+        onSeeked={() => {
+          if (videoRef.current) setCurrentTime(videoRef.current.currentTime);
+        }}
         onLoadedMetadata={() => {
           if (videoRef.current) setDuration(videoRef.current.duration || 0);
         }}
@@ -447,7 +456,11 @@ function AttractiveVideoPlayer({
           !showControls && isPlaying ? "rv-hidden" : ""
         }`}
       >
-        <div className="rv-scrubber-wrap" onClick={handleScrubberClick}>
+        <div
+          className="rv-scrubber-wrap"
+          onClick={handleScrubberClick}
+          onPointerDown={handleScrubberClick}
+        >
           <div className="rv-scrubber-track">
             <div
               className="rv-scrubber-buffer"
@@ -626,7 +639,10 @@ function AttractiveAudioPlayer({
   const seek = (time) => {
     const a = audioRef.current;
     if (!a) return;
-    const clamped = Math.max(0, Math.min(time, a.duration || 0));
+    const mediaDuration =
+      Number.isFinite(a.duration) && a.duration > 0 ? a.duration : duration;
+    const maxTime = mediaDuration > 0 ? mediaDuration : Math.max(0, time);
+    const clamped = Math.max(0, Math.min(time, maxTime));
     a.currentTime = clamped;
     setCurrentTime(clamped);
   };
@@ -699,6 +715,7 @@ function AttractiveAudioPlayer({
       <audio
         ref={audioRef}
         src={url}
+        preload="metadata"
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onEnded={() => {
@@ -708,6 +725,9 @@ function AttractiveAudioPlayer({
           }
         }}
         onTimeUpdate={() => {
+          if (audioRef.current) setCurrentTime(audioRef.current.currentTime);
+        }}
+        onSeeked={() => {
           if (audioRef.current) setCurrentTime(audioRef.current.currentTime);
         }}
         onLoadedMetadata={() => {
@@ -747,7 +767,11 @@ function AttractiveAudioPlayer({
         </div>
 
         <div>
-          <div className="rv-scrubber-wrap" onClick={handleScrubberClick}>
+          <div
+          className="rv-scrubber-wrap"
+          onClick={handleScrubberClick}
+          onPointerDown={handleScrubberClick}
+        >
             <div className="rv-scrubber-track">
               <div
                 className="rv-scrubber-progress"
@@ -887,6 +911,7 @@ export default function ResourceViewer({
   const [loadingText, setLoadingText] = useState(false);
   const [activeTab, setActiveTab] = useState("content");
   const [isModalFullscreen, setIsModalFullscreen] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(false);
   const [showPlaylistDrawer, setShowPlaylistDrawer] = useState(false);
   const [showSetAsMenu, setShowSetAsMenu] = useState(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
@@ -1118,6 +1143,13 @@ export default function ResourceViewer({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [open, onClose, hasPrevious, hasNext, currentIndex, resources]);
+
+  useEffect(() => {
+    if (!open) {
+      setIsMinimized(false);
+      setIsModalFullscreen(false);
+    }
+  }, [open]);
 
   if (!open || !resource) return null;
 
@@ -1716,8 +1748,61 @@ export default function ResourceViewer({
   }
 
   return (
+    <>
+      {isMinimized && (
+        <div className="rv-minimized-dock" role="region" aria-label="Minimized Resource Viewer">
+          <div className="rv-minimized-info">
+            <span className="rv-minimized-badge">
+              {type === "video" || type === "youtube"
+                ? "🎥"
+                : type === "audio"
+                ? "🎵"
+                : type === "pdf"
+                ? "📄"
+                : type === "image"
+                ? "🖼"
+                : "📁"}
+            </span>
+            <span className="rv-minimized-title" title={resource.title || "Digital Resource"}>
+              {resource.title || "Digital Resource"}
+            </span>
+          </div>
+          <div className="rv-minimized-actions">
+            <button
+              type="button"
+              className="rv-btn rv-btn-icon"
+              onClick={() => setIsMinimized(false)}
+              title="Restore Viewer"
+              aria-label="Restore Viewer"
+            >
+              ▢
+            </button>
+            <button
+              type="button"
+              className="rv-btn rv-btn-icon"
+              onClick={() => {
+                setIsMinimized(false);
+                setIsModalFullscreen(true);
+              }}
+              title="Maximize Viewer"
+              aria-label="Maximize Viewer"
+            >
+              ⛶
+            </button>
+            <button
+              type="button"
+              className="rv-btn rv-btn-danger rv-btn-icon"
+              onClick={onClose}
+              title="Close Viewer"
+              aria-label="Close Viewer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
     <div
-      className="rv-overlay"
+      className={`rv-overlay ${isMinimized ? "rv-overlay--minimized" : ""}`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
@@ -2001,8 +2086,22 @@ export default function ResourceViewer({
             <button
               type="button"
               className="rv-btn rv-btn-icon"
+              onClick={() => {
+                setIsModalFullscreen(false);
+                setIsMinimized(true);
+              }}
+              title="Minimize Viewer"
+              aria-label="Minimize Viewer"
+            >
+              🗕
+            </button>
+
+            <button
+              type="button"
+              className="rv-btn rv-btn-icon"
               onClick={() => setIsModalFullscreen((f) => !f)}
-              title={isModalFullscreen ? "Exit Fullscreen" : "Maximize Viewer"}
+              title={isModalFullscreen ? "Restore Size" : "Maximize Viewer"}
+              aria-label={isModalFullscreen ? "Restore Size" : "Maximize Viewer"}
             >
               {isModalFullscreen ? "🗗" : "⛶"}
             </button>
@@ -2126,5 +2225,6 @@ export default function ResourceViewer({
         </div>
       </section>
     </div>
+    </>
   );
 }

@@ -1653,7 +1653,7 @@ const UserManagement = () => {
           </p>
 
           {/* Edit registered user */}
-          {editingRegisteredUser && (
+          {isAdmin && editingRegisteredUser && (
             <div className="card shadow-sm mb-4">
               <div className="card-header d-flex justify-content-between align-items-center">
                 <h5 className="mb-0">
@@ -1999,7 +1999,9 @@ const UserManagement = () => {
                             }
                             disabled={
                               userItem.id === user.id ||
-                              user?.role !== 'admin'
+                              (!isAdmin &&
+                                (userItem.role === 'admin' ||
+                                  userItem.is_superuser))
                             }
                           >
                             {userItem.is_active !== false
@@ -2007,19 +2009,20 @@ const UserManagement = () => {
                               : 'Activate'}
                           </button>
 
-                          {/* Edit */}
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-primary"
-                            onClick={() =>
-                              handleEditRegisteredUser(userItem)
-                            }
-                            disabled={user?.role !== 'admin'}
-                            title="Edit user details"
-                          >
-                            <i className="bi bi-pencil-square me-1"></i>
-                            Edit
-                          </button>
+                          {/* Edit (admin only) */}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              onClick={() =>
+                                handleEditRegisteredUser(userItem)
+                              }
+                              title="Edit user details"
+                            >
+                              <i className="bi bi-pencil-square me-1"></i>
+                              Edit
+                            </button>
+                          )}
 
                           {/* Assign Dynamic RBAC Roles & Dashboard */}
                           {isAdmin && (
@@ -2050,25 +2053,24 @@ const UserManagement = () => {
                             </button>
                           )}
 
-                          {/* Permanently delete user */}
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-danger"
-                            onClick={() =>
-                              handleDeleteUser(
-                                userItem.id,
-                                userItem.username
-                              )
-                            }
-                            title="Delete user"
-                            disabled={
-                              userItem.id === user.id ||
-                              user?.role !== 'admin'
-                            }
-                          >
-                            <i className="bi bi-trash me-1"></i>
-                            Delete
-                          </button>
+                          {/* Permanently delete user (admin only) */}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              onClick={() =>
+                                handleDeleteUser(
+                                  userItem.id,
+                                  userItem.username
+                                )
+                              }
+                              title="Delete user"
+                              disabled={userItem.id === user.id}
+                            >
+                              <i className="bi bi-trash me-1"></i>
+                              Delete
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

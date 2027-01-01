@@ -136,6 +136,7 @@ else:
             "PASSWORD": os.getenv("DB_PASSWORD", "library_password"),
             "HOST": os.getenv("DB_HOST", "127.0.0.1"),
             "PORT": os.getenv("DB_PORT", "3306"),
+            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "600")),
             "OPTIONS": {
                 "init_command": "SET sql_mode='STRICT_TRANS_TABLES'",
                 "charset": "utf8mb4",
@@ -212,7 +213,7 @@ CSRF_TRUSTED_ORIGINS = [
 # REST Framework settings
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'apps.users.authentication.SingleSessionJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -353,13 +354,25 @@ TWILIO_ACCOUNT_SID = os.getenv('TWILIO_ACCOUNT_SID', '')
 TWILIO_AUTH_TOKEN = os.getenv('TWILIO_AUTH_TOKEN', '')
 TWILIO_PHONE_NUMBER = os.getenv('TWILIO_PHONE_NUMBER', '')
 
-FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:5173')
+
+# Chapa Payment Configuration
+CHAPA_SECRET_KEY = os.getenv("CHAPA_SECRET_KEY", "").strip()
+CHAPA_PUBLIC_KEY = os.getenv("CHAPA_PUBLIC_KEY", "").strip()
+CHAPA_WEBHOOK_SECRET = os.getenv("CHAPA_WEBHOOK_SECRET", "").strip()
+
+CHAPA_RETURN_URL = os.getenv(
+    "CHAPA_RETURN_URL",
+    "https://ai-based-smart-lms.vercel.app/payment/return"
+)
+
+FRONTEND_URL = os.getenv(
+    "FRONTEND_URL",
+    "https://ai-based-smart-lms.vercel.app"
+)
+
+FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:3000')
 
 SKIP_EMAIL_VERIFICATION = True
 
-# Chapa Payment Configuration
-CHAPA_SECRET_KEY = os.getenv('CHAPA_SECRET_KEY', 'your-chapa-secret-key')
-CHAPA_PUBLIC_KEY = os.getenv('CHAPA_PUBLIC_KEY', 'your-chapa-public-key')
-CHAPA_WEBHOOK_SECRET = os.getenv('CHAPA_WEBHOOK_SECRET', 'your-webhook-secret')
 # Email verification OTP expiry
 OTP_EXPIRY_MINUTES = int(os.getenv("OTP_EXPIRY_MINUTES", "10"))

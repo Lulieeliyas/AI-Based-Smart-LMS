@@ -351,6 +351,15 @@ const PublicDashboard = () => {
                 <li><i className="bi bi-check-circle-fill" /> Trusted, secure account management for members.</li>
               </ul>
 
+              <div className="d-flex flex-wrap gap-2 mt-4">
+                <Link to="/about" className="pd-btn pd-btn--primary">
+                  <i className="bi bi-info-circle" /> Learn More About the System
+                </Link>
+                <Link to="/about/features" className="pd-btn pd-btn--ghost">
+                  <i className="bi bi-cpu" /> Modules & AI
+                </Link>
+              </div>
+
               {documentation?.contact && (
                 <div className="mt-4 pt-3 border-top">
                   <div className="row g-2 small" style={{ color: 'var(--mau-text-muted)' }}>

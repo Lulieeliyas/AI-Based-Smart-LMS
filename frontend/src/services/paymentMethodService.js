@@ -1,10 +1,11 @@
 import apiClient from './apiClient';
 
 const paymentMethodService = {
-  // Read-only list for all users
+  // Read-only active list for all users
   getPaymentMethods: () => apiClient.get('/fines/payment-methods/'),
 
-  // Admin CRUD operations
+  // Admin full list & CRUD operations
+  getAdminPaymentMethods: () => apiClient.get('/fines/admin/payment-methods/'),
   createPaymentMethod: (data) => apiClient.post('/fines/admin/payment-methods/', data),
   
   updatePaymentMethod: (id, data) => apiClient.patch(`/fines/admin/payment-methods/${id}/`, data),

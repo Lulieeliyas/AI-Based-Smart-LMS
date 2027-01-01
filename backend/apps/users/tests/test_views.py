@@ -414,3 +414,127 @@ class UserAuthenticationAPITests(TestCase):
 
         user.refresh_from_db()
         self.assertTrue(user.check_password("Sqa-Test-Pass!2026"))
+
+
+class LibrarianAndAdminUserManagementAPITests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            username="adminuser",
+            email="adminuser@example.com",
+            password="Sqa-Test-Pass!2026",
+            role="admin",
+            is_active=True,
+            is_staff=True,
+            is_email_verified=True,
+        )
+        self.librarian = User.objects.create_user(
+            username="librarianuser",
+            email="librarianuser@example.com",
+            password="Sqa-Test-Pass!2026",
+            role="librarian",
+            is_active=True,
+            is_staff=False,
+            is_email_verified=True,
+        )
+        self.student = User.objects.create_user(
+            username="studentuser",
+            email="studentuser@example.com",
+            password="Sqa-Test-Pass!2026",
+            first_name="Student",
+            last_name="One",
+            role="student",
+            is_active=True,
+            is_email_verified=True,
+        )
+        self.student_detail_url = reverse("users:user-detail", kwargs={"pk": self.student.pk})
+        self.admin_detail_url = reverse("users:user-detail", kwargs={"pk": self.admin.pk})
+        self.librarian_detail_url = reverse("users:user-detail", kwargs={"pk": self.librarian.pk})
+
+    def test_librarian_can_deactivate_and_activate_non_admin_user(self):
+        self.client.force_authenticate(user=self.librarian)
+
+        deactivate_res = self.client.patch(
+            self.student_detail_url,
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(deactivate_res.status_code, 200)
+        self.student.refresh_from_db()
+        self.assertFalse(self.student.is_active)
+
+        activate_res = self.client.patch(
+            self.student_detail_url,
+            {"is_active": True},
+            format="json",
+        )
+        self.assertEqual(activate_res.status_code, 200)
+        self.student.refresh_from_db()
+        self.assertTrue(self.student.is_active)
+
+    def test_librarian_cannot_update_user_details(self):
+        self.client.force_authenticate(user=self.librarian)
+
+        response = self.client.patch(
+            self.student_detail_url,
+            {"first_name": "Modified"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.first_name, "Student")
+
+        mixed_response = self.client.patch(
+            self.student_detail_url,
+            {"is_active": False, "first_name": "Modified"},
+            format="json",
+        )
+        self.assertEqual(mixed_response.status_code, 403)
+        self.student.refresh_from_db()
+        self.assertTrue(self.student.is_active)
+
+    def test_librarian_cannot_delete_user(self):
+        self.client.force_authenticate(user=self.librarian)
+
+        response = self.client.delete(self.student_detail_url)
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(User.objects.filter(pk=self.student.pk).exists())
+
+    def test_librarian_cannot_modify_admin_or_self(self):
+        self.client.force_authenticate(user=self.librarian)
+
+        admin_res = self.client.patch(
+            self.admin_detail_url,
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(admin_res.status_code, 403)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_active)
+
+        self_res = self.client.patch(
+            self.librarian_detail_url,
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(self_res.status_code, 403)
+        self.librarian.refresh_from_db()
+        self.assertTrue(self.librarian.is_active)
+
+    def test_admin_can_update_and_delete_user(self):
+        self.client.force_authenticate(user=self.admin)
+
+        update_res = self.client.patch(
+            self.student_detail_url,
+            {"first_name": "UpdatedByAdmin", "is_active": False},
+            format="json",
+        )
+        self.assertEqual(update_res.status_code, 200)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.first_name, "UpdatedByAdmin")
+        self.assertFalse(self.student.is_active)
+
+        delete_res = self.client.delete(self.student_detail_url)
+        self.assertEqual(delete_res.status_code, 200)
+        self.assertFalse(User.objects.filter(pk=self.student.pk).exists())

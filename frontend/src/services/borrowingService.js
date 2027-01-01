@@ -19,7 +19,7 @@ const borrowingService = {
   },
   getMyWaitlist: () => apiClient.get(`${BASE_URL}/my-waitlist/`),
   cancelWaitlist: (waitlistId) => apiClient.post(`${BASE_URL}/${waitlistId}/cancel-waitlist/`),
-  returnBook: (borrowingId) => apiClient.post(`${BASE_URL}/${borrowingId}/return/`),
+  returnBook: (borrowingId, data = {}) => apiClient.post(`${BASE_URL}/${borrowingId}/return/`, data),
   getBorrowingDetail: (borrowingId) => apiClient.get(`${BASE_URL}/${borrowingId}/`),
   getBorrowingHistory: (borrowingId) => apiClient.get(`${BASE_URL}/${borrowingId}/`),
   getReceipt: (borrowingId) => apiClient.get(`${BASE_URL}/receipt/${borrowingId}/`),
@@ -46,6 +46,8 @@ const borrowingService = {
   
   finalizeReturn: (borrowingId) => apiClient.post(`${BASE_URL}/${borrowingId}/finalize-return/`),
   directIssue: (data) => apiClient.post(`${BASE_URL}/direct-issue/`, data),
+  directIssueBook: (data) => apiClient.post(`${BASE_URL}/direct-issue/`, data),
+  getBorrowerHistory: (params = {}) => apiClient.get(`${BASE_URL}/borrower-history/`, { params }),
   renewBorrowing: (borrowingId, days = 14) => apiClient.post(`${BASE_URL}/${borrowingId}/renew/`, { days }),
 
   // --- Fine & Payment Endpoints ---

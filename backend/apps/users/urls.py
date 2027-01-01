@@ -16,6 +16,7 @@ from .views import (
     UserActivityView,
     UserStatisticsView,
     LogoutView,
+    SessionCheckView,
     GuestUpgradeView,
     VerifyOTPView,
     AuthorizedUserCSVUploadView,
@@ -53,6 +54,11 @@ urlpatterns = [
         "auth/logout/",
         LogoutView.as_view(),
         name="logout",
+    ),
+    path(
+        "auth/session-check/",
+        SessionCheckView.as_view(),
+        name="session-check",
     ),
 
     # --------------------------------------------------

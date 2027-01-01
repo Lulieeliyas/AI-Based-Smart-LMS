@@ -1,4 +1,6 @@
 import logging
+import sys
+import threading
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.mail import send_mail
@@ -53,6 +55,27 @@ def send_email_and_sms_alert(user, subject, message, email_override="", phone_ov
                 logger.info("SMS alert queued (provider not configured) for %s: %s", recipient_phone, subject)
         except Exception:
             logger.exception("Failed to send SMS alert to %s", recipient_phone)
+
+
+def dispatch_email_and_sms_alerts(alerts):
+    """Send queued email/SMS alerts asynchronously outside the request cycle."""
+    if not alerts:
+        return
+
+    def _run():
+        for user, subject, message, email_override, phone_override in alerts:
+            send_email_and_sms_alert(
+                user,
+                subject=subject,
+                message=message,
+                email_override=email_override,
+                phone_override=phone_override,
+            )
+
+    if "test" in sys.argv:
+        _run()
+    else:
+        threading.Thread(target=_run, daemon=True).start()
 
 
 def _bulk_create_and_broadcast(notifications):
@@ -120,6 +143,7 @@ class NotificationService:
         ]
 
         notifications = []
+        queued_alerts = []
         for target_date, label, title in target_dates:
             upcoming = BorrowRecord.objects.filter(
                 due_date=target_date,
@@ -127,26 +151,37 @@ class NotificationService:
             ).select_related("user", "book")
 
             for borrow in upcoming:
-                already_sent = Notification.objects.filter(
+                today_due_qs = Notification.objects.filter(
                     user=borrow.user,
                     type="borrow_due",
                     created_at__date=today,
                     data__borrow_id=borrow.id,
-                ).exists()
-                if already_sent:
+                ).order_by("-created_at")
+                sent_today_count = today_due_qs.count()
+                last_sent = today_due_qs.first()
+                can_send_now = (
+                    sent_today_count == 0
+                    or (
+                        sent_today_count == 1
+                        and last_sent is not None
+                        and (timezone.now() - last_sent.created_at) >= timedelta(hours=6)
+                    )
+                )
+                if not can_send_now:
                     continue
 
+                reminder_num = sent_today_count + 1
                 message = (
-                    f"Reminder ({label}): Your borrowed book '{borrow.book.title}' "
+                    f"Reminder ({label} · Alert {reminder_num}/2): Your borrowed book '{borrow.book.title}' "
                     f"is due on {borrow.due_date}. Please return it on time to avoid overdue fines."
                 )
-                send_email_and_sms_alert(
+                queued_alerts.append((
                     borrow.user,
-                    subject=f"{title}: {borrow.book.title}",
-                    message=message,
-                    email_override=getattr(borrow, "borrower_email", ""),
-                    phone_override=getattr(borrow, "borrower_phone", ""),
-                )
+                    f"{title}: {borrow.book.title}",
+                    message,
+                    getattr(borrow, "borrower_email", ""),
+                    getattr(borrow, "borrower_phone", ""),
+                ))
                 notifications.append(
                     Notification(
                         user=borrow.user,
@@ -170,6 +205,12 @@ class NotificationService:
                         },
                     )
                 )
+
+        if queued_alerts:
+            if "test" in sys.argv:
+                dispatch_email_and_sms_alerts(queued_alerts)
+            else:
+                transaction.on_commit(lambda: dispatch_email_and_sms_alerts(queued_alerts))
 
         return _bulk_create_and_broadcast(notifications)
 

@@ -56,14 +56,24 @@ def require_module_permission(module_key):
 
 
 class IsAdminUser(permissions.BasePermission):
-    """Allows access only to admin users."""
+    """Allows access to admin users and users with RBAC admin/admin_panel.manage access."""
 
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and (request.user.role == 'admin' or request.user.is_superuser)
-        )
+        user = request.user
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+        if getattr(user, 'role', None) == 'admin' or user.is_superuser or user.is_staff:
+            return True
+        try:
+            from apps.rbac.services import get_user_active_roles, user_has_permission
+
+            if user_has_permission(user, 'admin_panel.manage'):
+                return True
+            if any(r.slug == 'admin' for r in get_user_active_roles(user)):
+                return True
+        except Exception:
+            pass
+        return False
 
     def has_object_permission(self, request, view, obj):
         return self.has_permission(request, view)

@@ -1,0 +1,138 @@
+/* ============================================================================
+   MAU SMART LIBRARY — COMPACT MODERN FOOTER
+   ============================================================================ */
+
+.app-footer {
+  --ft-bg: #0b132b;
+  --ft-bg-2: #111c3a;
+  --ft-border: rgba(255, 255, 255, 0.1);
+  --ft-text: #e2e8f0;
+  --ft-muted: #94a3b8;
+  --ft-accent: #38bdf8;
+
+  position: relative;
+  margin-top: auto;
+  background: linear-gradient(160deg, var(--ft-bg) 0%, #0f172a 55%, var(--ft-bg-2) 100%);
+  color: var(--ft-text);
+  border-top: 1px solid var(--ft-border);
+  overflow: hidden;
+  transition: padding-left 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (min-width: 992px) {
+  .app-footer.has-sidebar {
+    padding-left: 68px;
+  }
+
+  .app-footer.has-sidebar.sidebar-expanded {
+    padding-left: 264px;
+  }
+}
+
+/* Subtle top accent gradient line matching Navbar */
+.app-footer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #1e3a8a, #0ea5e9, #d4af37, #0ea5e9, #1e3a8a);
+  opacity: 0.9;
+}
+
+.footer-inner {
+  position: relative;
+  z-index: 1;
+}
+
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-decoration: none;
+  color: #ffffff;
+}
+
+.footer-logo-box {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.95rem;
+  background: linear-gradient(145deg, #1689ff, #063b91);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.footer-brand-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.1;
+  color: #ffffff;
+}
+
+.footer-brand-sub {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ft-accent);
+}
+
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 1.1rem;
+}
+
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ft-muted);
+  text-decoration: none;
+  font-size: 0.82rem;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.footer-link:hover {
+  color: #ffffff;
+}
+
+.footer-top-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.footer-top-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--ft-accent);
+  transform: translateY(-2px);
+}
+
+.footer-bottom {
+  border-top: 1px solid var(--ft-border);
+  padding-top: 0.65rem;
+  margin-top: 0.75rem;
+  font-size: 0.78rem;
+  color: var(--ft-muted);
+}
+
+.footer-heart {
+  color: #f43f5e;
+}

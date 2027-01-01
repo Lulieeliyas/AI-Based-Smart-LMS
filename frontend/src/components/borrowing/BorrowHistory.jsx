@@ -88,10 +88,12 @@ const BorrowHistory = () => {
     setShowReturnModal(true);
   };
 
-  const handleReturnSuccess = () => {
-    toast.success(
-      'Return request submitted successfully. Waiting for librarian inspection.'
-    );
+  const handleReturnSuccess = (data) => {
+    if (data?.auto_returned || data?.status === 'returned') {
+      toast.success('Book returned automatically! Inventory has been updated.');
+    } else {
+      toast.info('Return request submitted. Waiting for librarian inspection and fine settlement.');
+    }
     setShowReturnModal(false);
     setSelectedBorrowing(null);
     fetchBorrowings();

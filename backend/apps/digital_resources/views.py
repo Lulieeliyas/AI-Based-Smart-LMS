@@ -1,11 +1,12 @@
 # backend/apps/digital_resources/views.py
 
 import os
+import re
 import mimetypes
 
 
 from django.db.models import F, Q
-from django.http import FileResponse, HttpResponseRedirect
+from django.http import FileResponse, HttpResponse, HttpResponseRedirect, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -28,7 +29,7 @@ def is_digital_officer(user):
     if not user or not user.is_authenticated:
         return False
 
-    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False):
+    if getattr(user, "is_superuser", False):
         return True
 
     role = str(getattr(user, "role", "")).lower().replace("-", "_").replace(" ", "_")
@@ -38,7 +39,6 @@ def is_digital_officer(user):
         "administrator",
         "digital_officer",
         "digital_library_officer",
-        "librarian",
     }
 
     return role in allowed_roles
@@ -74,45 +74,13 @@ def _check_resource_access(request, resource):
         )
 
     role = str(getattr(request.user, "role", "")).lower()
-
-    if resource.access_level == "registered":
-        return None  # any authenticated user
-
-    if resource.access_level == "students":
-        if role not in [
-            "student",
-            "academic_staff",
-            "librarian",
-            "admin",
-            "digital_officer",
-            "digital_library_officer",
-            "administrator",
-        ]:
-            return Response(
-                {"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN
-            )
-        return None
-
-    if resource.access_level == "staff":
-        if role not in [
-            "academic_staff",
-            "librarian",
-            "admin",
-            "digital_officer",
-            "digital_library_officer",
-            "administrator",
-        ]:
-            return Response(
-                {"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN
-            )
-        return None
-
-    if resource.access_level == "restricted":
-        # only officers reach here (handled above), so deny
+    if role == "guest":
         return Response(
-            {"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN
+            {"error": "Private resources are restricted to registered members only."},
+            status=status.HTTP_403_FORBIDDEN,
         )
 
+    # All registered (non-guest) authenticated users can access non-public verified resources.
     return None
 
 
@@ -138,32 +106,13 @@ class DigitalResourceListCreateView(generics.ListCreateAPIView):
         is_officer = is_digital_officer(user)
 
         if not is_officer:
-            if not user or not user.is_authenticated:
+            user_role = str(getattr(user, "role", "")).lower() if user and user.is_authenticated else ""
+            if not user or not user.is_authenticated or user_role == "guest":
                 queryset = queryset.filter(
                     access_level="public", quality_status="verified"
                 )
             else:
-                user_role = str(getattr(user, "role", "")).lower()
-                if user_role == "student":
-                    queryset = queryset.filter(
-                        access_level__in=["public", "registered", "students"],
-                        quality_status="verified",
-                    )
-                elif user_role == "academic_staff":
-                    queryset = queryset.filter(
-                        access_level__in=[
-                            "public",
-                            "registered",
-                            "students",
-                            "staff",
-                        ],
-                        quality_status="verified",
-                    )
-                else:
-                    queryset = queryset.filter(
-                        access_level__in=["public", "registered"],
-                        quality_status="verified",
-                    )
+                queryset = queryset.filter(quality_status="verified")
 
         params = self.request.query_params
         search = params.get("search", "").strip()
@@ -301,33 +250,108 @@ class DigitalResourceServeView(APIView):
         content_type, _ = mimetypes.guess_type(filename)
         base_name = os.path.basename(filename)
 
-        if filename.endswith(".pdf"):
+        lower_name = filename.lower()
+        if lower_name.endswith(".pdf"):
             content_type = "application/pdf"
-        elif filename.endswith((".mp4", ".webm", ".ogg")):
+        elif lower_name.endswith(".mp4"):
             content_type = "video/mp4"
-        elif filename.endswith((".mp3", ".wav", ".ogg")):
+        elif lower_name.endswith(".webm"):
+            content_type = "video/webm"
+        elif lower_name.endswith(".mov"):
+            content_type = "video/quicktime"
+        elif lower_name.endswith(".mp3"):
             content_type = "audio/mpeg"
-        elif filename.endswith((".jpg", ".jpeg")):
+        elif lower_name.endswith(".wav"):
+            content_type = "audio/wav"
+        elif lower_name.endswith(".m4a"):
+            content_type = "audio/mp4"
+        elif lower_name.endswith(".ogg"):
+            content_type = "audio/ogg" if resource.resource_type == "audio" else "video/ogg"
+        elif lower_name.endswith((".jpg", ".jpeg")):
             content_type = "image/jpeg"
-        elif filename.endswith(".png"):
+        elif lower_name.endswith(".png"):
             content_type = "image/png"
-        elif filename.endswith(".txt"):
+        elif lower_name.endswith(".txt"):
             content_type = "text/plain; charset=utf-8"
 
         if not content_type:
             content_type = "application/octet-stream"
 
-        response = FileResponse(resource.file.open("rb"), content_type=content_type)
-        response["Content-Disposition"] = f'inline; filename="{base_name}"'
+        response = _build_range_media_response(
+            request=request,
+            file_field=resource.file,
+            content_type=content_type,
+            base_name=base_name,
+        )
 
         # Allow embedding / cross-origin rendering of the inline stream
         response["Access-Control-Allow-Origin"] = "*"
+        response["Access-Control-Expose-Headers"] = "Content-Range, Accept-Ranges, Content-Length"
         response["X-Frame-Options"] = "SAMEORIGIN"
         response["Content-Security-Policy"] = (
             "frame-ancestors 'self' "
             "http://localhost:5173 http://localhost:3000 http://127.0.0.1:5173 http://127.0.0.1:3000"
         )
         return response
+
+
+def _build_range_media_response(request, file_field, content_type, base_name):
+    """Serve media with HTTP 206 Partial Content support for seeking on all platforms."""
+    file_size = file_field.size
+    range_header = (request.META.get("HTTP_RANGE") or "").strip()
+
+    if range_header:
+        match = re.match(r"^bytes=(\d*)-(\d*)$", range_header)
+        if match:
+            start_str, end_str = match.groups()
+            if start_str == "" and end_str == "":
+                resp = HttpResponse(status=416)
+                resp["Content-Range"] = f"bytes */{file_size}"
+                return resp
+
+            if start_str == "":
+                suffix_len = int(end_str)
+                start = max(file_size - suffix_len, 0)
+                end = file_size - 1
+            else:
+                start = int(start_str)
+                end = int(end_str) if end_str else file_size - 1
+
+            end = min(end, file_size - 1)
+            if start > end or start >= file_size:
+                resp = HttpResponse(status=416)
+                resp["Content-Range"] = f"bytes */{file_size}"
+                return resp
+
+            length = end - start + 1
+
+            def file_iterator(chunk_size=65536):
+                with file_field.open("rb") as f:
+                    f.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = f.read(min(chunk_size, remaining))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                        yield chunk
+
+            response = StreamingHttpResponse(
+                file_iterator(),
+                status=206,
+                content_type=content_type,
+            )
+            response["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+            response["Content-Length"] = str(length)
+            response["Accept-Ranges"] = "bytes"
+            response["Content-Disposition"] = f'inline; filename="{base_name}"'
+            return response
+
+    response = FileResponse(file_field.open("rb"), content_type=content_type)
+    response["Accept-Ranges"] = "bytes"
+    response["Content-Length"] = str(file_size)
+    response["Content-Disposition"] = f'inline; filename="{base_name}"'
+    return response
 
 
 class DigitalResourceDownloadView(APIView):

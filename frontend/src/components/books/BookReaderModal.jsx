@@ -136,6 +136,9 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
   const [uploadedPdfPath, setUploadedPdfPath] = useState('');
   const [pdfZoom, setPdfZoom] = useState(100);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState('');
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
   const fileInputRef = useRef(null);
   const containerRef = useRef(null);
 
@@ -197,6 +200,48 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
       setActiveTab('reader');
     }
   }, [pdfUrl]);
+
+  // Fetch PDF through authenticated API endpoint as a Blob URL so private PDFs
+  // work inside <object>/<iframe> without losing the Authorization Bearer header.
+  useEffect(() => {
+    if (activeTab !== 'pdf' || !pdfUrl || !book?.id) return;
+
+    let cancelled = false;
+    let objectUrl = '';
+
+    setPdfLoading(true);
+    setPdfError('');
+
+    api
+      .get(`/books/books/${book.id}/read-pdf/`, { responseType: 'blob' })
+      .then((res) => {
+        if (cancelled) return;
+        const blob = new Blob([res.data], { type: 'application/pdf' });
+        objectUrl = URL.createObjectURL(blob);
+        setPdfBlobUrl(objectUrl);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Failed to load protected PDF:', err);
+        setPdfBlobUrl('');
+        setPdfError(
+          err.response?.data?.detail ||
+            'Unable to load this PDF. Please make sure you are signed in with a registered account.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setPdfLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [activeTab, pdfUrl, book?.id, uploadedPdfPath]);
+
+  const effectivePdfUrl = pdfBlobUrl || (book?.is_private ? '' : pdfUrl);
 
   // Handle PDF upload by librarian
   const handleUploadPdf = async (e) => {
@@ -355,10 +400,10 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
                     +
                   </button>
                 </div>
-                {Boolean(book?.allow_download !== false) && (
+                {Boolean(book?.allow_download !== false) && effectivePdfUrl && (
                   <a
-                    href={pdfUrl}
-                    download
+                    href={effectivePdfUrl}
+                    download={`${(book?.title || 'book').replace(/[^a-z0-9-_]+/gi, '_')}.pdf`}
                     className="btn btn-sm btn-outline-light d-none d-sm-inline-flex"
                     title="Download PDF file"
                   >
@@ -420,32 +465,44 @@ export default function BookReaderModal({ book, onClose, isLibrarian = false, on
               <MauSealWatermark seal={activeSeal} />
               {/* Robust PDF embed container */}
               <div className="pdf-frame-container">
-                <object
-                  key={`${pdfUrl}-${pdfZoom}`}
-                  data={`${pdfUrl}#toolbar=1&navpanes=1&zoom=${pdfZoom}`}
-                  type="application/pdf"
-                  className="pdf-object"
-                  title={book?.title || 'Book PDF'}
-                >
-                  {/* Fallback iframe */}
-                  <iframe
-                    src={`${pdfUrl}#toolbar=1&navpanes=1&zoom=${pdfZoom}`}
+                {pdfLoading ? (
+                  <div className="d-flex flex-column align-items-center justify-content-center h-100 text-white p-4">
+                    <div className="spinner-border text-light mb-3" role="status" />
+                    <p className="mb-0">Loading PDF...</p>
+                  </div>
+                ) : pdfError ? (
+                  <div className="d-flex flex-column align-items-center justify-content-center h-100 text-white p-4 text-center">
+                    <i className="bi bi-shield-lock fs-1 text-warning mb-2"></i>
+                    <p className="mb-0">{pdfError}</p>
+                  </div>
+                ) : effectivePdfUrl ? (
+                  <object
+                    key={`${effectivePdfUrl}-${pdfZoom}`}
+                    data={`${effectivePdfUrl}#toolbar=1&navpanes=1&zoom=${pdfZoom}`}
+                    type="application/pdf"
+                    className="pdf-object"
                     title={book?.title || 'Book PDF'}
-                    className="pdf-iframe"
                   >
-                    <div className="p-4 text-center text-white">
-                      <p>Unable to embed PDF directly in this browser view.</p>
-                      <a
-                        href={pdfUrl}
-                        download
-                        className="btn btn-primary"
-                      >
-                        <i className="bi bi-download me-2"></i>
-                        Download PDF
-                      </a>
-                    </div>
-                  </iframe>
-                </object>
+                    {/* Fallback iframe */}
+                    <iframe
+                      src={`${effectivePdfUrl}#toolbar=1&navpanes=1&zoom=${pdfZoom}`}
+                      title={book?.title || 'Book PDF'}
+                      className="pdf-iframe"
+                    >
+                      <div className="p-4 text-center text-white">
+                        <p>Unable to embed PDF directly in this browser view.</p>
+                        <a
+                          href={effectivePdfUrl}
+                          download={`${(book?.title || 'book').replace(/[^a-z0-9-_]+/gi, '_')}.pdf`}
+                          className="btn btn-primary"
+                        >
+                          <i className="bi bi-download me-2"></i>
+                          Download PDF
+                        </a>
+                      </div>
+                    </iframe>
+                  </object>
+                ) : null}
               </div>
             </div>
           ) : (

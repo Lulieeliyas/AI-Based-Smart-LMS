@@ -3,7 +3,9 @@ from rest_framework.response import Response
 from rest_framework.decorators import action
 from .permissions import IsAdminUser, IsLibrarianUser
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenRefreshView
 from django.core.files.base import ContentFile
 from django.db.models import Count, Q, Exists, OuterRef
 from django.utils import timezone
@@ -22,6 +24,8 @@ from .models import (
     AuthorizedUser,
     AuthorizedUserCSVUpload,
 )
+from apps.admin_panel.models import AuditLog
+from apps.users.signals import get_client_ip
 from .serializers import (
     UserSerializer, UserListSerializer, RegisterSerializer, LoginSerializer,
     ChangePasswordSerializer, PasswordResetRequestSerializer, PasswordResetConfirmSerializer,
@@ -29,6 +33,7 @@ from .serializers import (
 )
 import csv
 import io
+import uuid
 
 import logging
 
@@ -404,12 +409,41 @@ class LoginView(generics.GenericAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # Rotate active session so any previous browser session is invalidated
+        session_id = uuid.uuid4()
+        client_ip = get_client_ip(request)
+        user.active_session_id = session_id
+        user.last_login = timezone.now()
+        user.last_login_ip = client_ip
+        user.save(update_fields=['active_session_id', 'last_login', 'last_login_ip'])
+
+        try:
+            AuditLog.objects.create(
+                actor=user,
+                action='USER_LOGIN',
+                object_repr=user.username,
+                details={
+                    'role': user.role,
+                    'session_id': str(session_id),
+                    'message': 'User logged in successfully',
+                },
+                success=True,
+                ip_address=client_ip,
+                user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            )
+        except Exception as exc:
+            logger.warning(f"AuditLog login write failed: {exc}")
+
         refresh = RefreshToken.for_user(user)
+        refresh['session_id'] = str(session_id)
+        access = refresh.access_token
+        access['session_id'] = str(session_id)
 
         return Response({
             'user': UserSerializer(user).data,
             'refresh': str(refresh),
-            'access': str(refresh.access_token),
+            'access': str(access),
+            'session_id': str(session_id),
         })
 
 
@@ -503,7 +537,38 @@ class UserListView(generics.ListAPIView):
 class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = User.objects.all()
     serializer_class = UserSerializer
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, IsLibrarianUser]
+
+    def get_permissions(self):
+        if self.request.method == 'DELETE':
+            return [IsAuthenticated(), IsAdminUser()]
+        return [IsAuthenticated(), IsLibrarianUser()]
+
+    def update(self, request, *args, **kwargs):
+        is_admin = (
+            getattr(request.user, 'role', None) == 'admin'
+            or request.user.is_superuser
+        )
+        if not is_admin:
+            instance = self.get_object()
+            if instance == request.user:
+                return Response(
+                    {'detail': 'You cannot modify your own account status.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if getattr(instance, 'role', None) == 'admin' or instance.is_superuser:
+                return Response(
+                    {'detail': 'Librarians cannot activate or deactivate administrator accounts.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            keys = set(request.data.keys())
+            if keys != {'is_active'}:
+                return Response(
+                    {'detail': 'Librarians can only activate or deactivate users. Only administrators can update user details.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        return super().update(request, *args, **kwargs)
 
     def perform_update(self, serializer):
         request = self.request
@@ -520,14 +585,13 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
 
         user = serializer.save()
 
-        description = (
-            f'Deactivated user account: {user.username}'
-            if (
-                'is_active' in serializer.validated_data
-                and not user.is_active
-            )
-            else f'Updated user {user.username}'
-        )
+        if set(serializer.validated_data.keys()) == {'is_active'}:
+            action_label = 'Activated' if user.is_active else 'Deactivated'
+            description = f'{action_label} user account: {user.username}'
+        elif 'is_active' in serializer.validated_data and not user.is_active:
+            description = f'Deactivated user account: {user.username}'
+        else:
+            description = f'Updated user {user.username}'
 
         UserActivityLog.objects.create(
             user=request.user,
@@ -879,15 +943,79 @@ class LogoutView(views.APIView):
         except Exception as e:
             logger.error(f"Logout error: {str(e)}")
 
+        # Clear active_session_id only if this request belongs to the active session
+        token_session_id = request.auth.get('session_id') if request.auth else None
+        if request.user.active_session_id and (
+            not token_session_id or str(request.user.active_session_id) == str(token_session_id)
+        ):
+            request.user.active_session_id = None
+            request.user.save(update_fields=['active_session_id'])
+
         # Log activity
+        client_ip = get_client_ip(request)
+        user_agent = request.META.get('HTTP_USER_AGENT', '')
         UserActivityLog.objects.create(
             user=request.user,
             action='logout',
-            ip_address=request.META.get('REMOTE_ADDR'),
-            user_agent=request.META.get('HTTP_USER_AGENT')
+            ip_address=client_ip,
+            user_agent=user_agent
         )
 
+        try:
+            AuditLog.objects.create(
+                actor=request.user,
+                action='USER_LOGOUT',
+                object_repr=request.user.username,
+                details={
+                    'role': request.user.role,
+                    'message': 'User logged out',
+                },
+                success=True,
+                ip_address=client_ip,
+                user_agent=user_agent,
+            )
+        except Exception as exc:
+            logger.warning(f"AuditLog logout write failed: {exc}")
+
         return Response({'message': 'Logged out successfully'})
+
+
+class SessionCheckView(views.APIView):
+    """Lightweight endpoint to verify the current JWT session is still active."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        session_id = request.auth.get('session_id') if request.auth else None
+        return Response({
+            'active': True,
+            'session_id': str(session_id) if session_id else None,
+        })
+
+
+class SingleSessionTokenRefreshView(TokenRefreshView):
+    """Reject refresh tokens belonging to a superseded browser session."""
+
+    def post(self, request, *args, **kwargs):
+        raw_refresh = request.data.get('refresh')
+        if raw_refresh:
+            try:
+                token = RefreshToken(raw_refresh)
+                user_id = token.get('user_id')
+                token_session_id = token.get('session_id')
+                user = User.objects.filter(id=user_id).only('id', 'active_session_id').first()
+                if user and user.active_session_id and str(user.active_session_id) != str(token_session_id or ''):
+                    raise AuthenticationFailed(
+                        {
+                            'detail': 'Your account was signed in from another browser. Please log in again.',
+                            'code': 'session_invalidated',
+                        },
+                        code='session_invalidated',
+                    )
+            except AuthenticationFailed:
+                raise
+            except Exception:
+                pass
+        return super().post(request, *args, **kwargs)
 
 
 class GuestUpgradeView(views.APIView):

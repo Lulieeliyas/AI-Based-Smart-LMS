@@ -60,6 +60,18 @@ const recommendationService = {
   getAiStatus: () => {
     return apiClient.get('/recommendations/ai-status/', { _silent: true });
   },
+
+  getDigitalRecommendations: (params = {}) => {
+    return apiClient.get('/recommendations/digital/', { params, _silent: true });
+  },
+
+  recordDigitalActivity: (resourceId, activityType) => {
+    return apiClient.post(
+      '/recommendations/digital/activity/',
+      { resource_id: resourceId, activity_type: activityType },
+      { _silent: true }
+    );
+  },
 };
 
 export default recommendationService;

@@ -18,6 +18,8 @@ const emptyProfile = {
   is_email_verified: false,
   is_active: false,
   profile_picture: null,
+  total_debt: '0.00',
+  unpaid_fines_count: 0,
 };
 
 const getProfileData = (response) => {
@@ -75,6 +77,8 @@ const UserProfile = () => {
           is_email_verified: Boolean(combined.is_email_verified),
           is_active: Boolean(combined.is_active),
           profile_picture: combined.profile_picture || null,
+          total_debt: combined.total_debt ?? '0.00',
+          unpaid_fines_count: Number(combined.unpaid_fines_count || 0),
         });
 
         setPreviewImage(combined.profile_picture || null);
@@ -336,6 +340,33 @@ const UserProfile = () => {
                   <label className="form-label text-muted">Account Status</label>
                   <div className="form-control bg-light">
                     {profile.is_active ? 'Active' : 'Inactive'}
+                  </div>
+                </div>
+
+                <div className="col-12">
+                  <label className="form-label text-muted">Library Debt / Outstanding Fines</label>
+                  <div className="form-control bg-light d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                      {Number(profile.total_debt || 0) > 0 ? (
+                        <span className="text-danger fw-bold">
+                          ETB {Number(profile.total_debt).toFixed(2)}
+                          {profile.unpaid_fines_count > 0 && (
+                            <span className="text-muted fw-normal ms-2 small">
+                              ({profile.unpaid_fines_count} unpaid fine{profile.unpaid_fines_count > 1 ? 's' : ''})
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-success fw-semibold">
+                          ETB 0.00 — Debt Free
+                        </span>
+                      )}
+                    </div>
+                    {Number(profile.total_debt || 0) > 0 && (
+                      <Link to="/fines" className="btn btn-sm btn-outline-danger py-0 px-2">
+                        Pay / View Fines
+                      </Link>
+                    )}
                   </div>
                 </div>
               </div>

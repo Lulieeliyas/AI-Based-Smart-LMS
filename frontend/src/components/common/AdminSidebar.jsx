@@ -1,12 +1,15 @@
 
 import React, { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useRbac } from '../../context/RbacContext';
 import './AdminSidebar.css';
 
 function AdminSidebar({ user, expanded, onToggle }) {
+    const { logout } = useAuth();
+    const navigate = useNavigate();
     const { t } = useLanguage();
     const { unreadCount } = useNotifications();
     const {
@@ -28,19 +31,27 @@ function AdminSidebar({ user, expanded, onToggle }) {
 
     const isUnrestrictedLibrarian = hasRole('librarian');
 
+    const roleDashboardMap = {
+        admin: '/admin/dashboard',
+        librarian: '/librarian/dashboard',
+        student: '/student/dashboard',
+        academic_staff: '/staff/dashboard',
+        digital_officer: '/digital-officer/dashboard',
+        guest: '/student/dashboard',
+    };
+
     const dashboardPath =
         (defaultRbacDashboard?.slug && `/workspace/${defaultRbacDashboard.slug}`) ||
-        {
-            admin: '/admin/dashboard',
-            librarian: '/librarian/dashboard',
-            student: '/student/dashboard',
-            academic_staff: '/staff/dashboard',
-            digital_officer: '/digital-officer/dashboard',
-            guest: '/student/dashboard',
-        }[role] ||
+        roleDashboardMap[role] ||
+        roleDashboardMap[user?.role] ||
         '/';
 
     const toggleGroup = (group) => {
+        if (!expanded) {
+            onToggle();
+            setOpenGroup(group);
+            return;
+        }
         setOpenGroup((previous) =>
             previous === group ? null : group
         );
@@ -52,17 +63,26 @@ function AdminSidebar({ user, expanded, onToggle }) {
         }
     };
 
-    const Item = ({ to, icon, children }) => (
+    const Item = ({ to, icon, label, children, badge }) => (
         <NavLink
             to={to}
             end
             onClick={handleItemNavigate}
+            title={!expanded ? (label || (typeof children === 'string' ? children : undefined)) : undefined}
             className={({ isActive }) =>
                 `sidebar-link ${isActive ? 'active' : ''}`
             }
         >
-            <i className={`bi ${icon}`}></i>
-            <span>{children}</span>
+            <span className="sidebar-icon-wrap">
+                <i className={`bi ${icon}`} />
+                {!expanded && badge > 0 && <span className="sidebar-dot-badge" />}
+            </span>
+            {expanded && <span className="sidebar-link-label">{children}</span>}
+            {expanded && badge > 0 && (
+                <span className="badge bg-danger ms-auto rounded-pill">
+                    {badge > 99 ? '99+' : badge}
+                </span>
+            )}
         </NavLink>
     );
 
@@ -70,25 +90,30 @@ function AdminSidebar({ user, expanded, onToggle }) {
         <div className="sidebar-group">
             <button
                 type="button"
+                title={!expanded ? title : undefined}
                 className={`sidebar-group-button ${
-                    openGroup === id ? 'group-open' : ''
+                    expanded && openGroup === id ? 'group-open' : ''
                 }`}
                 onClick={() => toggleGroup(id)}
-                aria-expanded={openGroup === id}
+                aria-expanded={expanded && openGroup === id}
             >
-                <i className={`bi ${icon}`} />
-                <span>{title}</span>
+                <span className="sidebar-icon-wrap">
+                    <i className={`bi ${icon}`} />
+                </span>
+                {expanded && <span className="sidebar-link-label">{title}</span>}
 
-                <i
-                    className={`bi ms-auto ${
-                        openGroup === id
-                            ? 'bi-chevron-up'
-                            : 'bi-chevron-down'
-                    }`}
-                />
+                {expanded && (
+                    <i
+                        className={`bi ms-auto sidebar-chevron ${
+                            openGroup === id
+                                ? 'bi-chevron-up'
+                                : 'bi-chevron-down'
+                        }`}
+                    />
+                )}
             </button>
 
-            {openGroup === id && (
+            {expanded && openGroup === id && (
                 <div className="sidebar-submenu">
                     {children}
                 </div>
@@ -137,13 +162,13 @@ function AdminSidebar({ user, expanded, onToggle }) {
                 )}
             </div>
 
-            {/* Scrollable navigation area */}
-            {expanded && (
-                <>
-                    <nav className="sidebar-navigation">
-                        <div className="sidebar-section-title">
-                            MAIN MENU
-                        </div>
+            {/* Scrollable navigation area (icon rail when collapsed, full menu when expanded) */}
+            <nav className="sidebar-navigation">
+                {expanded && (
+                    <div className="sidebar-section-title">
+                        MAIN MENU
+                    </div>
+                )}
 
                         <Item
                             to={dashboardPath}
@@ -222,6 +247,7 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         {((!hasCustomRbac && (
                             role === 'student' ||
                             role === 'academic_staff' ||
+                            role === 'digital_officer' ||
                             role === 'librarian' ||
                             role === 'admin'
                         )) || hasAnyPermission(['borrowing.view', 'borrowing.manage'])) && (
@@ -249,7 +275,7 @@ function AdminSidebar({ user, expanded, onToggle }) {
                         )}
 
                         {/* Recommendations */}
-                        {!hasCustomRbac && role !== 'guest' && (
+                        {role !== 'guest' && (
                             <Item
                                 to="/recommendations"
                                 icon="bi-stars"
@@ -312,9 +338,11 @@ function AdminSidebar({ user, expanded, onToggle }) {
                             <>
                                 <div className="sidebar-divider" />
 
-                                <div className="sidebar-section-title">
-                                    ADMINISTRATION
-                                </div>
+                                {expanded && (
+                                    <div className="sidebar-section-title">
+                                        ADMINISTRATION
+                                    </div>
+                                )}
 
                                 <Group
                                     id="backup"
@@ -370,22 +398,21 @@ function AdminSidebar({ user, expanded, onToggle }) {
 
                         <div className="sidebar-divider" />
 
-                        <div className="sidebar-section-title">
-                            MY ACCOUNT
-                        </div>
+                        {expanded && (
+                            <div className="sidebar-section-title">
+                                MY ACCOUNT
+                            </div>
+                        )}
 
                         {role !== 'guest' && (
                             <>
                                 <Item
                                     to="/notifications"
                                     icon="bi-bell"
+                                    label={t('nav.notifications')}
+                                    badge={unreadCount}
                                 >
                                     {t('nav.notifications')}
-                                    {unreadCount > 0 && (
-                                        <span className="badge bg-danger ms-2">
-                                            {unreadCount > 99 ? '99+' : unreadCount}
-                                        </span>
-                                    )}
                                 </Item>
 
                                 <Item
@@ -403,18 +430,48 @@ function AdminSidebar({ user, expanded, onToggle }) {
                                 </Item>
                             </>
                         )}
+
+                        <button
+                            type="button"
+                            className="sidebar-link sidebar-logout-link"
+                            title={!expanded ? t('nav.logout') : undefined}
+                            onClick={() => {
+                                handleItemNavigate();
+                                logout();
+                                navigate('/login');
+                            }}
+                        >
+                            <span className="sidebar-icon-wrap">
+                                <i className="bi bi-box-arrow-right" />
+                            </span>
+                            {expanded && (
+                                <span className="sidebar-link-label">
+                                    {t('nav.logout')}
+                                </span>
+                            )}
+                        </button>
                     </nav>
 
                     {/* Fixed bottom user section - outside nav */}
-                    <div className="sidebar-user">
-                        <i className="bi bi-person-badge" />
-
-                        <span>
-                            {role?.replace('_', ' ').toUpperCase()}
+                    <div
+                        className="sidebar-user"
+                        title={!expanded ? role?.replace('_', ' ').toUpperCase() : undefined}
+                    >
+                        <span className="sidebar-user-avatar">
+                            <i className="bi bi-person-badge" />
                         </span>
+
+                        {expanded && (
+                            <div className="sidebar-user-meta">
+                                <span className="sidebar-user-name">
+                                    {user?.first_name || user?.username}
+                                </span>
+                                <span className="sidebar-user-role">
+                                    {role?.replace('_', ' ').toUpperCase()}
+                                </span>
+                            </div>
+                        )}
                     </div>
-                </>
-            )}
         </aside>
         </>
     );

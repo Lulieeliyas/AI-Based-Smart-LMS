@@ -7,6 +7,7 @@ import recommendationService from '../../services/recommendationService';
 const Recommendations = ({ embedded = false }) => {
   const { isAuthenticated } = useAuth();
   const [recommendations, setRecommendations] = useState([]);
+  const [digitalRecommendations, setDigitalRecommendations] = useState([]);
   const [popularBooks, setPopularBooks] = useState([]);
   const [trendingBooks, setTrendingBooks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -66,6 +67,17 @@ const Recommendations = ({ embedded = false }) => {
     }
   }, []);
 
+  const fetchDigitalRecommendations = useCallback(async () => {
+    try {
+      const response = await recommendationService.getDigitalRecommendations({ limit: 8 });
+      const data = Array.isArray(response.data) ? response.data : [];
+      setDigitalRecommendations(data);
+    } catch (err) {
+      console.warn('Error fetching digital recommendations:', err);
+      setDigitalRecommendations([]);
+    }
+  }, []);
+
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -75,13 +87,14 @@ const Recommendations = ({ embedded = false }) => {
         fetchRecommendations(),
         fetchPopularBooks(),
         fetchTrendingBooks(),
+        fetchDigitalRecommendations(),
       ]);
     } catch (err) {
       console.error('Failed to load some recommendations:', err);
       setError('Failed to load some recommendations');
     }
     setLoading(false);
-  }, [fetchRecommendations, fetchPopularBooks, fetchTrendingBooks]);
+  }, [fetchRecommendations, fetchPopularBooks, fetchTrendingBooks, fetchDigitalRecommendations]);
 
   useEffect(() => {
     fetchAllData();
@@ -92,7 +105,7 @@ const Recommendations = ({ embedded = false }) => {
     try {
       await recommendationService.generateRecommendations();
       toast.success('Recommendations refreshed with latest activity!');
-      await fetchRecommendations();
+      await Promise.all([fetchRecommendations(), fetchDigitalRecommendations()]);
       setActiveTab('personalized');
     } catch (error) {
       console.error('Error generating recommendations:', error);
@@ -336,6 +349,15 @@ const Recommendations = ({ embedded = false }) => {
             Trending ({trendingBooks.length})
           </button>
         </li>
+        <li className="nav-item">
+          <button
+            className={`nav-link ${activeTab === 'digital' ? 'active fw-bold' : ''}`}
+            onClick={() => setActiveTab('digital')}
+          >
+            <i className="bi bi-collection-play me-1 text-primary"></i>
+            Videos, Audio &amp; Digital ({digitalRecommendations.length})
+          </button>
+        </li>
       </ul>
 
       {/* Tab: Personalized */}
@@ -494,6 +516,84 @@ const Recommendations = ({ embedded = false }) => {
           ) : (
             <div className="text-center py-5 bg-light rounded">
               <p className="text-muted">No trending books found.</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab: Digital Media (Videos, Audio, PDFs & More) */}
+      {activeTab === 'digital' && (
+        <div>
+          {digitalRecommendations.length > 0 ? (
+            <div className="row">
+              {digitalRecommendations.map((item) => {
+                const rType = String(item.resource_type || '').toLowerCase();
+                const typeBadge =
+                  rType === 'video' || rType === 'youtube'
+                    ? '🎥 Video'
+                    : rType === 'audio'
+                    ? '🎵 Audio'
+                    : rType === 'pdf' || rType === 'ebook'
+                    ? '📖 Document'
+                    : '📁 Digital';
+                return (
+                  <div key={item.id} className="col-md-6 col-lg-3 mb-4">
+                    <div className="card h-100 shadow-sm border-0">
+                      <div className="card-body d-flex flex-column">
+                        <div className="d-flex justify-content-between align-items-start mb-2">
+                          <span className="badge bg-primary-subtle text-primary border border-primary-subtle">
+                            {typeBadge}
+                          </span>
+                          {item.recommendation_score != null && (
+                            <span className="badge bg-light text-dark border">
+                              {Math.round(item.recommendation_score * 100)}% Match
+                            </span>
+                          )}
+                        </div>
+                        <h6 className="card-title fw-bold mb-1" title={item.title}>
+                          {item.title}
+                        </h6>
+                        <p className="text-muted small mb-2">
+                          {item.author || 'Digital Library'}
+                          {item.category_name ? ` · ${item.category_name}` : ''}
+                        </p>
+                        {item.recommendation_reason && (
+                          <div className="alert alert-light border py-1 px-2 mb-2 small text-muted">
+                            <i className="bi bi-stars text-warning me-1"></i>
+                            {item.recommendation_reason}
+                          </div>
+                        )}
+                        <div className="mt-auto d-flex justify-content-between align-items-center pt-2 border-top">
+                          <span className="small text-muted">
+                            👁 {item.views_count || 0} · ⇩ {item.downloads_count || 0}
+                          </span>
+                          <Link
+                            to={`/digital?resource=${item.id}`}
+                            className="btn btn-sm btn-primary"
+                          >
+                            {rType === 'video' || rType === 'youtube'
+                              ? 'Watch'
+                              : rType === 'audio'
+                              ? 'Listen'
+                              : 'Open'}
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="text-center py-5 bg-light rounded">
+              <div style={{ fontSize: '3rem' }}>🎬</div>
+              <h5 className="mt-2">No digital recommendations yet</h5>
+              <p className="text-muted small">
+                Watch videos, listen to audio, or like/share digital resources to get personalized digital recommendations!
+              </p>
+              <Link to="/digital" className="btn btn-outline-primary btn-sm">
+                Explore Digital Library
+              </Link>
             </div>
           )}
         </div>

@@ -94,9 +94,11 @@ const ProtectedRoute = ({
   if (!requiredRoles && adminOnly) requiredRoles = ['admin'];
   if (!requiredRoles && librarianOnly) requiredRoles = ['admin', 'librarian'];
 
-  const hasExplicitRbacRoles = Array.isArray(rbacRoles) && rbacRoles.length > 0;
   const userRoleSlugs = new Set(
-    hasExplicitRbacRoles ? rbacRoles.map((r) => r.slug) : [user.role]
+    [
+      user.role,
+      ...(Array.isArray(rbacRoles) ? rbacRoles.map((r) => r.slug) : []),
+    ].filter(Boolean)
   );
 
   const fallbackTarget = defaultDashboard?.slug
@@ -110,11 +112,29 @@ const ProtectedRoute = ({
     : false;
 
   if (requiredRoles && !roleMatches && !permissionMatches) {
-    return <Navigate to={fallbackTarget} replace />;
+    if (fallbackTarget !== location.pathname) {
+      return <Navigate to={fallbackTarget} replace />;
+    }
+    return (
+      <div className="container py-5">
+        <div className="alert alert-warning">
+          You do not have permission to view this page.
+        </div>
+      </div>
+    );
   }
 
   if (requiredPermission && !permissionMatches) {
-    return <Navigate to={fallbackTarget} replace />;
+    if (fallbackTarget !== location.pathname) {
+      return <Navigate to={fallbackTarget} replace />;
+    }
+    return (
+      <div className="container py-5">
+        <div className="alert alert-warning">
+          You do not have permission to view this page.
+        </div>
+      </div>
+    );
   }
 
   if (requiredModule && !moduleAllowed) {

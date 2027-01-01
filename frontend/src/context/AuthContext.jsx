@@ -21,6 +21,50 @@ export const AuthProvider = ({ children }) => {
     checkAuth();
   }, []);
 
+  // Poll & re-check active session so if the same user signs in on another browser,
+  // this browser automatically logs out without waiting for a manual action.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    let cancelled = false;
+    let lastCheckedAt = 0;
+    const verifySession = () => {
+      if (cancelled || !localStorage.getItem('access_token')) return;
+      const now = Date.now();
+      if (now - lastCheckedAt < 10000) return;
+      lastCheckedAt = now;
+      apiClient.get('/users/auth/session-check/').catch(() => {
+        // 401 session_invalidated is handled by apiClient interceptor
+      });
+    };
+
+    const intervalId = setInterval(verifySession, 30000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        verifySession();
+      }
+    };
+    const handleStorage = (e) => {
+      if (e.key === 'access_token' && !e.newValue) {
+        delete apiClient.defaults.headers.common['Authorization'];
+        setUser(null);
+        setIsAuthenticated(false);
+      }
+    };
+
+    window.addEventListener('focus', verifySession);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      window.removeEventListener('focus', verifySession);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [isAuthenticated]);
+
   const checkAuth = () => {
     const token = localStorage.getItem('access_token');
     const userData = localStorage.getItem('user_data');
@@ -193,6 +237,10 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    const refreshToken = localStorage.getItem('refresh_token');
+    if (localStorage.getItem('access_token')) {
+      apiClient.post('/users/auth/logout/', { refresh: refreshToken }).catch(() => {});
+    }
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('user_data');

@@ -354,7 +354,7 @@
 }
 
 .borrow-reg-footer {
-  padding: 1rem 1.75rem;
+  padding: 1rem 1.75rem calc(1rem + env(safe-area-inset-bottom, 0px));
   background: #ffffff;
   border-top: 1px solid #e2e8f0;
   display: flex;
@@ -363,4 +363,35 @@
   justify-content: space-between;
   gap: 0.75rem;
   flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .borrow-reg-backdrop {
+    padding: 0.5rem;
+    align-items: flex-end;
+  }
+
+  .borrow-reg-shell {
+    max-height: 94dvh;
+    border-radius: 18px 18px 14px 14px;
+  }
+
+  .borrow-reg-header,
+  .borrow-reg-body,
+  .borrow-reg-footer {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .borrow-reg-input-wrap .form-control {
+    font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
+  }
+
+  .borrow-reg-footer .d-flex {
+    width: 100%;
+  }
+
+  .borrow-reg-footer .d-flex .btn {
+    flex: 1 1 auto;
+  }
 }

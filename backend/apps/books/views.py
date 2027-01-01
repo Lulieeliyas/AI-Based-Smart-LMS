@@ -128,6 +128,15 @@ class LibraryShelfViewSet(viewsets.ModelViewSet):
         })
 
 
+def _is_guest_or_anonymous(user):
+    """Return True for unauthenticated visitors and guest accounts."""
+    return (
+        not user
+        or not user.is_authenticated
+        or getattr(user, "role", None) == "guest"
+    )
+
+
 class BookListCreateView(generics.ListCreateAPIView):
     """
     View to list and create books.
@@ -137,8 +146,8 @@ class BookListCreateView(generics.ListCreateAPIView):
     pagination_class = BookPagination
 
     def get_queryset(self):
-        qs = Book.objects.all().select_related('category', 'shelf', 'shelf__section')
-        if self.request.user.is_anonymous:
+        qs = Book.objects.all().select_related('category', 'shelf', 'shelf__section').prefetch_related('ratings', 'digital_resources')
+        if _is_guest_or_anonymous(self.request.user):
             qs = qs.filter(access_type=Book.AccessType.PUBLIC)
 
         # Shelf & Section filtering
@@ -224,8 +233,8 @@ class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_object(self):
         obj = super().get_object()
-        if self.request.user.is_anonymous and obj.is_private:
-            raise PermissionDenied("Private books are restricted to registered users only. Please login to read.")
+        if _is_guest_or_anonymous(self.request.user) and obj.is_private:
+            raise PermissionDenied("Private books are restricted to registered members only. Please login with a member account.")
         return obj
 
     def perform_update(self, serializer):
@@ -295,7 +304,7 @@ class BookSearchView(generics.ListAPIView):
         access_type = self.request.query_params.get('access_type', '').strip()
 
         qs = Book.objects.all().select_related('category', 'shelf', 'shelf__section')
-        if self.request.user.is_anonymous:
+        if _is_guest_or_anonymous(self.request.user):
             qs = qs.filter(access_type=Book.AccessType.PUBLIC)
 
         if access_type:
@@ -334,9 +343,9 @@ class BookPdfStreamView(APIView):
     def get(self, request, pk=None):
         book = generics.get_object_or_404(Book, pk=pk)
 
-        if book.is_private and (not request.user or not request.user.is_authenticated):
+        if book.is_private and _is_guest_or_anonymous(request.user):
             raise PermissionDenied(
-                "Private books are restricted to registered users only. Please login to read."
+                "Private books are restricted to registered members only. Please login with a member account."
             )
 
         download_requested = (
@@ -430,10 +439,10 @@ class BookReviewListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         book_id = self.kwargs["book_id"]
-        if self.request.user.is_anonymous:
+        if _is_guest_or_anonymous(self.request.user):
             book = Book.objects.filter(pk=book_id).first()
             if book and book.is_private:
-                raise PermissionDenied("Private book reviews require authentication.")
+                raise PermissionDenied("Private book reviews require registered member authentication.")
         return Rating.objects.filter(
             book_id=book_id
         ).select_related("user", "book").order_by("-created_at")

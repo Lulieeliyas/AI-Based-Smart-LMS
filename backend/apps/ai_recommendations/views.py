@@ -8,10 +8,13 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 
 from apps.books.models import Book
-from .models import UserBookInteraction
+from apps.digital_resources.models import DigitalResource
+from apps.digital_resources.serializers import DigitalResourceListSerializer
+from .models import UserBookInteraction, UserDigitalInteraction
 from .serializers import RecommendedBookSerializer, UserBookInteractionSerializer
 from .services.hybrid import hybrid_recommender, get_accessible_book_ids
 from .services.content_based import content_recommender
+from .services.digital_recommender import recommend_digital_resources
 from .services.model_store import model_store
 
 logger = logging.getLogger(__name__)
@@ -368,3 +371,83 @@ class AiStatusView(APIView):
     def get(self, request):
         from .services.ollama_service import get_ollama_status
         return Response(get_ollama_status())
+
+
+class DigitalRecommendationsView(APIView):
+    """
+    Personalized digital resource recommendations (videos, audio, PDFs, e-books, etc.)
+    based on what the user viewed, liked/favorited, shared, or downloaded.
+    """
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        limit = get_limit(request, default=8, maximum=30)
+        resource_type = request.query_params.get("resource_type")
+        recs = recommend_digital_resources(
+            user=request.user if request.user.is_authenticated else None,
+            top_n=limit,
+            resource_type=resource_type,
+        )
+        payload = []
+        for item in recs:
+            res_data = DigitalResourceListSerializer(
+                item["resource"], context={"request": request}
+            ).data
+            res_data["recommendation_score"] = item["score"]
+            res_data["recommendation_reason"] = item["reason"]
+            payload.append(res_data)
+        return Response(payload)
+
+
+class RecordDigitalActivityView(APIView):
+    """
+    Records user interactions with digital resources (view, favorite, unfavorite, share, download).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        resource_id = request.data.get("resource_id")
+        activity_type = str(request.data.get("activity_type", "")).strip().lower()
+
+        if not resource_id or not activity_type:
+            return Response(
+                {"detail": "resource_id and activity_type are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            resource = DigitalResource.objects.get(pk=resource_id)
+        except (DigitalResource.DoesNotExist, ValueError, TypeError):
+            return Response(
+                {"detail": "Digital resource not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if activity_type == "unfavorite":
+            UserDigitalInteraction.objects.filter(
+                user=request.user,
+                resource=resource,
+                interaction_type="favorite",
+            ).delete()
+            return Response({"status": "ok", "activity_type": "unfavorite"})
+
+        allowed = {"view", "favorite", "share", "download"}
+        if activity_type not in allowed:
+            return Response(
+                {"detail": "Unsupported activity_type."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        interaction = UserDigitalInteraction.objects.create(
+            user=request.user,
+            resource=resource,
+            interaction_type=activity_type,
+        )
+        return Response(
+            {
+                "id": interaction.id,
+                "resource_id": resource.id,
+                "interaction_type": interaction.interaction_type,
+            },
+            status=status.HTTP_201_CREATED,
+        )

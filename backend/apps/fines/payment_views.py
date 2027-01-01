@@ -20,7 +20,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.fines.models import Fine, FinePayment
+from apps.fines.models import Fine, FinePayment, PaymentMethod
 from apps.fines.permissions import IsFineUser, IsLibrarian
 from apps.notifications.services import NotificationService
 from apps.fines.serializers import (
@@ -272,6 +272,7 @@ class FinePaymentHistoryView(generics.ListAPIView):
         queryset = FinePayment.objects.select_related(
             "fine",
             "user",
+            "payment_method",
         )
 
         if IsLibrarian().has_permission(self.request, self):
@@ -294,6 +295,7 @@ class FineReceiptUploadView(APIView):
         receipt = request.FILES.get("receipt")
         requested_amount = request.data.get("amount")
         reference = (request.data.get("reference") or "").strip()
+        payment_method_id = request.data.get("payment_method")
 
         if not fine_id:
             return Response(
@@ -306,6 +308,17 @@ class FineReceiptUploadView(APIView):
                 {"detail": "Please attach a payment receipt file (image or PDF)."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        payment_method = None
+        if payment_method_id not in (None, ""):
+            payment_method = PaymentMethod.objects.filter(
+                pk=payment_method_id, is_active=True
+            ).first()
+            if payment_method is None:
+                return Response(
+                    {"detail": "Selected payment method is invalid or inactive."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         with transaction.atomic():
             fine = (
@@ -351,11 +364,16 @@ class FineReceiptUploadView(APIView):
                 amount=amount,
                 currency="ETB",
                 provider=FinePayment.Provider.RECEIPT,
+                payment_method=payment_method,
                 tx_ref=tx_ref,
                 provider_reference=reference,
                 status=FinePayment.Status.PENDING,
                 receipt=receipt,
-                provider_response={"method": "receipt_upload"},
+                provider_response={
+                    "method": "receipt_upload",
+                    "payment_method_id": payment_method.id if payment_method else None,
+                    "payment_method_name": payment_method.name if payment_method else None,
+                },
             )
 
             NotificationService.notify_roles(
@@ -407,6 +425,12 @@ class FineReceiptReviewView(APIView):
         if decision not in ("approved", "rejected"):
             return Response(
                 {"detail": "Decision must be 'approved' or 'rejected'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if decision == "rejected" and not note:
+            return Response(
+                {"detail": "Please provide a reason for rejecting this receipt."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -485,28 +509,39 @@ class FineReceiptReviewView(APIView):
                 }
                 payment.save(update_fields=["status", "provider_response", "updated_at"])
 
+                rejection_msg = (
+                    f"Your receipt for Fine #{fine.pk} (Ref: {payment.tx_ref}) was rejected. "
+                    f"Reason: {note}"
+                )
                 NotificationService.create_notification(
                     user=payment.user,
                     type="system",
                     title="Payment Receipt Rejected",
-                    message=(
-                        f"Your receipt for Fine #{fine.pk} was rejected. "
-                        f"Reason: {note or 'Please upload a clearer receipt.'}"
-                    ),
+                    message=rejection_msg,
                     link=f"/fines?tab=payments&fine_id={fine.pk}",
                     priority="high",
                     data={
                         "fine_id": fine.pk,
                         "payment_id": payment.pk,
+                        "reason": note,
                         "i18n": {
                             "key": "payment_receipt_rejected",
                             "params": {
                                 "fine_id": fine.pk,
-                                "note": note or "",
+                                "note": note,
                             },
                         },
                     },
                 )
+                try:
+                    from apps.notifications.services import send_email_and_sms_alert
+                    send_email_and_sms_alert(
+                        payment.user,
+                        subject=f"Payment Receipt Rejected (Fine #{fine.pk})",
+                        message=rejection_msg,
+                    )
+                except Exception:
+                    pass
 
         return Response(
             {

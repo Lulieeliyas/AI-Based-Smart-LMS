@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { toast } from 'react-hot-toast';
+import { toast } from 'react-toastify';
 import { useAuth } from '../../hooks/useAuth';
 import fineService from '../../services/fineService';
 import borrowingService from '../../services/borrowingService';
@@ -81,6 +81,9 @@ const FineManagement = () => {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [viewingReceipt, setViewingReceipt] = useState(null);
+  const [receiptFeedback, setReceiptFeedback] = useState(null);
+  const receiptFileInputRef = useRef(null);
 
   const [reportForm, setReportForm] = useState({
     reason: 'damaged', description: '', borrow_record: '', subject_user: '', proposed_amount: '',
@@ -103,17 +106,15 @@ const FineManagement = () => {
       fineService.getPaymentHistory(),
       isLibrarian ? borrowingService.getAllBorrowings() : borrowingService.getMyBorrowings(),
       ...(isLibrarian ? [userService.getUsers()] : []),
-      paymentMethodService.getPaymentMethods(),
-      ...(isAdmin ? [paymentMethodService.getPaymentMethods()] : []),
+      isAdmin
+        ? paymentMethodService.getAdminPaymentMethods()
+        : paymentMethodService.getPaymentMethods(),
     ]);
 
     const setters = [
       setFines, setReports, setExtensions, setPayments, setBorrowings,
       ...(isLibrarian ? [setUsers] : []),
-      (data) => setPaymentMethods((prev) => {
-        return prev.length > 0 && isAdmin ? prev : data;
-      }),
-      ...(isAdmin ? [setPaymentMethods] : []),
+      setPaymentMethods,
     ];
 
     requests.forEach((result, index) => {
@@ -179,6 +180,38 @@ const FineManagement = () => {
     [fines]
   );
 
+  const totalOutstandingDebt = useMemo(
+    () => availableFines.reduce((sum, fine) => sum + Number(fine.outstanding_balance || 0), 0),
+    [availableFines]
+  );
+
+  const pendingReceiptCount = useMemo(
+    () => payments.filter((p) => String(p.status).toLowerCase() === 'pending' && String(p.provider).toLowerCase() === 'receipt').length,
+    [payments]
+  );
+
+  const rejectedReceipts = useMemo(
+    () =>
+      payments.filter(
+        (p) =>
+          String(p.provider).toLowerCase() === 'receipt' &&
+          String(p.status).toLowerCase() === 'failed'
+      ),
+    [payments]
+  );
+
+  // Auto-select single unpaid fine in receipt upload form for convenience
+  useEffect(() => {
+    if (!isLibrarian && availableFines.length === 1 && !receiptForm.fine_id) {
+      const onlyFine = availableFines[0];
+      setReceiptForm((prev) => ({
+        ...prev,
+        fine_id: String(onlyFine.id),
+        amount: prev.amount || String(onlyFine.outstanding_balance || ''),
+      }));
+    }
+  }, [isLibrarian, availableFines, receiptForm.fine_id]);
+
   const filteredFines = useMemo(() => {
     const q = fineQuery.trim().toLowerCase();
     return fines.filter((fine) => {
@@ -242,8 +275,12 @@ const FineManagement = () => {
 
   const submitReceiptUpload = async (event) => {
     event.preventDefault();
+    setReceiptFeedback(null);
     if (!receiptForm.fine_id || !receiptForm.receipt) {
-      toast.error('Select a fine and attach your payment receipt file.'); return;
+      const msg = 'Select a fine and attach your payment receipt file.';
+      setReceiptFeedback({ type: 'error', text: msg });
+      toast.error(msg);
+      return;
     }
     const formData = new FormData();
     formData.append('fine_id', receiptForm.fine_id);
@@ -254,23 +291,55 @@ const FineManagement = () => {
 
     setSubmitting(true);
     try {
-      await fineService.uploadReceipt(formData);
-      toast.success('Payment receipt uploaded! Awaiting librarian verification.');
+      const res = await fineService.uploadReceipt(formData);
+      const okMsg = res?.data?.message || 'Payment receipt uploaded! Awaiting librarian verification.';
+      setReceiptFeedback({ type: 'success', text: okMsg });
+      toast.success(okMsg);
       setReceiptForm({ fine_id: '', amount: '', reference: '', receipt: null, payment_method: '' });
+      if (receiptFileInputRef.current) receiptFileInputRef.current.value = '';
       await loadData();
       setActiveTab('Payment History');
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to upload receipt.');
+      const errData = error.response?.data;
+      const errMsg =
+        errData?.detail ||
+        (errData && typeof errData === 'object'
+          ? Object.values(errData).flat().join(' ')
+          : null) ||
+        'Failed to upload receipt. Please check your file and try again.';
+      setReceiptFeedback({ type: 'error', text: errMsg });
+      toast.error(errMsg);
     } finally { setSubmitting(false); }
   };
 
   const reviewUploadedReceipt = async (payment, decision) => {
-    const note = window.prompt(`Enter note for ${decision} receipt (${payment.tx_ref}):`, decision === 'approved' ? 'Receipt verified' : 'Invalid or unclear receipt');
+    const promptLabel =
+      decision === 'rejected'
+        ? `Enter rejection reason for receipt (${payment.tx_ref}):`
+        : `Enter note for approved receipt (${payment.tx_ref}):`;
+    const defaultVal =
+      decision === 'approved' ? 'Receipt verified' : '';
+    const note = window.prompt(promptLabel, defaultVal);
     if (note === null) return;
+    if (decision === 'rejected' && !note.trim()) {
+      toast.error('Please enter a reason for rejecting this receipt.');
+      return;
+    }
     setSubmitting(true);
     try {
-      await fineService.reviewReceipt(payment.id, { decision, note: note.trim() });
-      toast.success(`Receipt ${decision}.`);
+      const res = await fineService.reviewReceipt(payment.id, { decision, note: note.trim() });
+      const updated = res?.data?.payment;
+      if (decision === 'approved' && updated?.fine_status === 'paid') {
+        const msg = `Receipt approved — ${payment.user_username || 'User'} is now debt-free for Fine #${payment.fine}!`;
+        setReceiptFeedback({ type: 'success', text: msg });
+        toast.success(msg);
+      } else if (decision === 'rejected') {
+        const msg = `Receipt rejected. Reason sent to user: ${note.trim()}`;
+        setReceiptFeedback({ type: 'error', text: msg });
+        toast.info(msg);
+      } else {
+        toast.success(`Receipt ${decision}.`);
+      }
       await loadData();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Failed to review receipt.');
@@ -322,19 +391,47 @@ const FineManagement = () => {
 
   const handlePaymentMethodSubmit = async (e) => {
     e.preventDefault();
+    const normalizedCode = (pmForm.code || pmForm.name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+
+    if (!normalizedCode) {
+      toast.error('Enter a valid name or code (letters/numbers).');
+      return;
+    }
+
+    const payload = {
+      ...pmForm,
+      name: pmForm.name.trim(),
+      code: normalizedCode,
+      account_number: (pmForm.account_number || '').trim(),
+      account_holder: (pmForm.account_holder || '').trim(),
+      instructions: (pmForm.instructions || '').trim(),
+      display_order: Number(pmForm.display_order || 0),
+    };
+
     setSubmitting(true);
     try {
       if (pmForm.id) {
-        await paymentMethodService.updatePaymentMethod(pmForm.id, pmForm);
+        await paymentMethodService.updatePaymentMethod(pmForm.id, payload);
         toast.success('Payment method updated.');
       } else {
-        await paymentMethodService.createPaymentMethod(pmForm);
-        toast.success('Payment method created.');
+        await paymentMethodService.createPaymentMethod(payload);
+        toast.success('Payment method created. Users can now pay using this account.');
       }
       setPmForm({ id: null, name: '', code: '', account_number: '', account_holder: '', instructions: '', is_online_gateway: false, is_active: true, display_order: 0 });
       await loadData();
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to save payment method.');
+      const errData = error.response?.data;
+      const msg =
+        errData?.detail ||
+        (errData && typeof errData === 'object'
+          ? Object.entries(errData).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
+          : null) ||
+        'Failed to save payment method.';
+      toast.error(msg);
     } finally { setSubmitting(false); }
   };
 
@@ -556,6 +653,29 @@ const FineManagement = () => {
         )}
       </div>
 
+      {!isLibrarian && (
+        availableFines.length > 0 ? (
+          <div className="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <strong>Outstanding Library Debt:</strong> {formatMoney(totalOutstandingDebt)} across {availableFines.length} unpaid fine{availableFines.length > 1 ? 's' : ''}.
+              <span className="ms-1 text-muted small">Pay into any account below and upload your receipt for librarian approval.</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => document.getElementById('upload-receipt-panel')?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              Upload Receipt Now
+            </button>
+          </div>
+        ) : (
+          <div className="alert alert-success d-flex align-items-center gap-2 mb-3">
+            <i className="bi bi-check-circle-fill" />
+            <span><strong>Debt Free:</strong> You have no outstanding library fines.</span>
+          </div>
+        )
+      )}
+
       {renderTable(
         ['User', 'Reason', 'Amount', 'Paid', 'Balance', 'Due Date', 'Status', 'Action'],
         filteredFines.map((fine) => {
@@ -596,10 +716,115 @@ const FineManagement = () => {
         8
       )}
 
+      {!isLibrarian && paymentMethods.filter((pm) => pm.is_active).length > 0 && (
+        <section className="fm-panel">
+          <h3>Available Payment Methods</h3>
+          <p className="text-muted small mb-3">
+            Use any of the institutional payment accounts below to pay your fine, then upload your receipt.
+          </p>
+          <div className="row g-3">
+            {paymentMethods
+              .filter((pm) => pm.is_active)
+              .map((pm) => (
+                <div className="col-md-6 col-lg-4" key={pm.id}>
+                  <div className="border rounded p-3 h-100 d-flex flex-column justify-content-between">
+                    <div>
+                      <div className="d-flex justify-content-between align-items-center mb-1">
+                        <strong>{pm.name}</strong>
+                        <span className={`badge ${pm.is_online_gateway ? 'bg-primary' : 'bg-secondary'}`}>
+                          {pm.is_online_gateway ? 'Online Gateway' : 'Bank / Wallet'}
+                        </span>
+                      </div>
+                      {pm.account_number && (
+                        <div className="small d-flex align-items-center gap-2 flex-wrap">
+                          <span><strong>Account:</strong> <code>{pm.account_number}</code></span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary py-0 px-2"
+                            style={{ fontSize: '0.75rem' }}
+                            onClick={() => {
+                              navigator.clipboard?.writeText(pm.account_number);
+                              toast.success(`${pm.name} account number copied!`);
+                            }}
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      )}
+                      {pm.account_holder && (
+                        <div className="small">
+                          <strong>Holder:</strong> {pm.account_holder}
+                        </div>
+                      )}
+                      {pm.instructions && (
+                        <p className="text-muted small mt-2 mb-0">{pm.instructions}</p>
+                      )}
+                    </div>
+                    {availableFines.length > 0 && (
+                      <button
+                        type="button"
+                        className="fm-action mt-3 align-self-start"
+                        onClick={() => {
+                          setReceiptForm((prev) => ({
+                            ...prev,
+                            payment_method: String(pm.id),
+                          }));
+                          document.getElementById('upload-receipt-panel')?.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                      >
+                        Use {pm.name}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
+
       {!isLibrarian && availableFines.length > 0 && (
         <form id="upload-receipt-panel" onSubmit={submitReceiptUpload} className="fm-panel">
           <h3>Upload Payment Receipt</h3>
           <p className="text-muted small mb-3">Already paid via Chapa, Telebirr, CBE, or bank transfer? Upload your receipt below for librarian confirmation.</p>
+          {!isLibrarian && rejectedReceipts.length > 0 && (
+        <div className="alert alert-danger mb-3" role="alert">
+          <div className="fw-bold mb-1">
+            <i className="bi bi-exclamation-triangle-fill me-2" />
+            Payment Receipt Rejected
+          </div>
+          {rejectedReceipts.slice(0, 3).map((rej) => (
+            <div key={rej.id} className="small d-flex flex-wrap justify-content-between align-items-center gap-2 mt-1">
+              <span>
+                Fine #{rej.fine} (Ref: <code>{rej.tx_ref}</code>) —{' '}
+                <strong>Reason:</strong> {rej.review_note || 'Please upload a clearer receipt.'}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger py-0 px-2"
+                onClick={() => {
+                  setActiveTab('Fines');
+                  setReceiptForm((prev) => ({
+                    ...prev,
+                    fine_id: String(rej.fine),
+                    amount: String(rej.fine_outstanding_balance || rej.amount || ''),
+                  }));
+                  setTimeout(() => {
+                    document.getElementById('upload-receipt-panel')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 150);
+                }}
+              >
+                Re-upload Receipt
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {receiptFeedback && (
+            <div className={`alert ${receiptFeedback.type === 'success' ? 'alert-success' : 'alert-danger'} py-2 mb-3`} role="alert">
+              {receiptFeedback.text}
+            </div>
+          )}
           <div className="fm-form">
             <div className="fm-field">
               <label>Select Fine</label>
@@ -620,11 +845,22 @@ const FineManagement = () => {
                   <option key={pm.id} value={pm.id}>{pm.name} {pm.account_number ? `(${pm.account_number})` : ''}</option>
                 ))}
               </select>
+              {(() => {
+                const selectedPm = paymentMethods.find((pm) => String(pm.id) === String(receiptForm.payment_method));
+                if (!selectedPm) return null;
+                return (
+                  <div className="small text-muted mt-1 p-2 border rounded">
+                    {selectedPm.account_holder && <div><strong>Holder:</strong> {selectedPm.account_holder}</div>}
+                    {selectedPm.account_number && <div><strong>Account:</strong> <code>{selectedPm.account_number}</code></div>}
+                    {selectedPm.instructions && <div>{selectedPm.instructions}</div>}
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="fm-field"><label>Amount Paid (ETB)</label><input type="number" min="0.01" step="0.01" value={receiptForm.amount} onChange={(e) => setReceiptForm((p) => ({ ...p, amount: e.target.value }))} placeholder="Enter amount" required /></div>
             <div className="fm-field"><label>Transaction / Receipt Reference (Optional)</label><input type="text" value={receiptForm.reference} onChange={(e) => setReceiptForm((p) => ({ ...p, reference: e.target.value }))} placeholder="e.g. FT2611..." /></div>
-            <div className="fm-field"><label>Receipt File (Image or PDF)</label><input type="file" accept="image/*,application/pdf" onChange={(e) => setReceiptForm((p) => ({ ...p, receipt: e.target.files?.[0] || null }))} required /></div>
+            <div className="fm-field"><label>Receipt File (Image or PDF)</label><input ref={receiptFileInputRef} type="file" accept="image/*,application/pdf" onChange={(e) => setReceiptForm((p) => ({ ...p, receipt: e.target.files?.[0] || null }))} required /></div>
             <div className="fm-field full-width"><button className="fm-button" disabled={submitting}>{submitting ? 'Uploading...' : 'Submit Payment Receipt'}</button></div>
           </div>
         </form>
@@ -749,21 +985,113 @@ const FineManagement = () => {
 
   const renderPayments = () => (
     <section className="fm-panel">
-      <h3>Payment History</h3>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <h3 className="mb-0">Payment History &amp; Receipt Verification</h3>
+        {isLibrarian && pendingReceiptCount > 0 && (
+          <span className="badge bg-warning text-dark">
+            {pendingReceiptCount} pending receipt{pendingReceiptCount > 1 ? 's' : ''} awaiting review
+          </span>
+        )}
+      </div>
+      {!isLibrarian && rejectedReceipts.length > 0 && (
+        <div className="alert alert-danger mb-3" role="alert">
+          <div className="fw-bold mb-1">
+            <i className="bi bi-exclamation-triangle-fill me-2" />
+            Payment Receipt Rejected
+          </div>
+          {rejectedReceipts.slice(0, 3).map((rej) => (
+            <div key={rej.id} className="small d-flex flex-wrap justify-content-between align-items-center gap-2 mt-1">
+              <span>
+                Fine #{rej.fine} (Ref: <code>{rej.tx_ref}</code>) —{' '}
+                <strong>Reason:</strong> {rej.review_note || 'Please upload a clearer receipt.'}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger py-0 px-2"
+                onClick={() => {
+                  setActiveTab('Fines');
+                  setReceiptForm((prev) => ({
+                    ...prev,
+                    fine_id: String(rej.fine),
+                    amount: String(rej.fine_outstanding_balance || rej.amount || ''),
+                  }));
+                  setTimeout(() => {
+                    document.getElementById('upload-receipt-panel')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 150);
+                }}
+              >
+                Re-upload Receipt
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {receiptFeedback && (
+        <div className={`alert ${receiptFeedback.type === 'success' ? 'alert-success' : 'alert-danger'} d-flex justify-content-between align-items-center py-2 mb-3`} role="alert">
+          <span>{receiptFeedback.text}</span>
+          <button type="button" className="btn-close btn-sm" aria-label="Close" onClick={() => setReceiptFeedback(null)} />
+        </div>
+      )}
       {renderTable(
-        ['Transaction Reference', 'Fine', 'Amount', 'Provider', 'Receipt', 'Date', 'Status', 'Action'],
+        ['User', 'Transaction Ref', 'Fine / Debt Status', 'Paid Amount', 'Account / Provider', 'Receipt', 'Date', 'Payment Status', 'Action'],
         payments.map((payment) => {
           const isPending = String(payment.status).toLowerCase() === 'pending';
           const isReceipt = String(payment.provider).toLowerCase() === 'receipt';
+          const isFinePaid = String(payment.fine_status || '').toLowerCase() === 'paid' || Number(payment.fine_outstanding_balance) === 0;
           return (
             <tr key={payment.id} style={{ backgroundColor: String(payment.fine) === String(highlightedFineId) ? '#f0f8ff' : 'transparent' }}>
-              <td>{payment.tx_ref || '—'}</td>
-              <td>{payment.fine_reason || payment.fine || '—'}</td>
+              <td><strong>{payment.user_username || payment.user || '—'}</strong></td>
+              <td><code>{payment.tx_ref || '—'}</code></td>
+              <td>
+                <div>#{payment.fine} ({payment.fine_reason || '—'})</div>
+                <div className="small">
+                  {isFinePaid ? (
+                    <span className="badge bg-success">Debt Free</span>
+                  ) : (
+                    <span className="text-danger fw-semibold">
+                      Balance: {formatMoney(payment.fine_outstanding_balance)}
+                    </span>
+                  )}
+                </div>
+              </td>
               <td>{formatMoney(payment.amount)}</td>
-              <td>{payment.payment_method_name || payment.provider || 'Chapa'}</td>
-              <td>{payment.receipt ? <a href={payment.receipt} target="_blank" rel="noopener noreferrer" className="text-primary text-decoration-underline">View Receipt</a> : '—'}</td>
+              <td>
+                <div>{payment.payment_method_name || payment.provider || 'Chapa'}</div>
+                {payment.payment_method_account && (
+                  <small className="text-muted"><code>{payment.payment_method_account}</code></small>
+                )}
+              </td>
+              <td>
+                {payment.receipt ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary py-0 px-2"
+                    onClick={() => setViewingReceipt(payment)}
+                  >
+                    View Receipt
+                  </button>
+                ) : payment.checkout_url ? (
+                  <a
+                    href={payment.checkout_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-sm btn-outline-secondary py-0 px-2"
+                  >
+                    Reference Link
+                  </a>
+                ) : '—'}
+              </td>
               <td>{formatDate(payment.created_at)}</td>
-              <td><Status value={payment.status} /></td>
+              <td>
+                <Status value={payment.status} />
+                {payment.review_note && (
+                  <div className={`small mt-1 ${String(payment.status).toLowerCase() === 'failed' ? 'text-danger fw-semibold' : 'text-muted'}`}>
+                    {String(payment.status).toLowerCase() === 'failed' ? 'Reason: ' : 'Note: '}
+                    {payment.review_note}
+                  </div>
+                )}
+              </td>
               <td>
                 <div className="d-flex flex-wrap gap-1">
                   {isPending && !isReceipt && <button className="fm-action" onClick={() => verifyPayment(payment)} disabled={submitting}>Verify</button>}
@@ -779,7 +1107,7 @@ const FineManagement = () => {
           );
         }),
         'No payment history found.',
-        8
+        9
       )}
     </section>
   );
@@ -845,6 +1173,9 @@ const FineManagement = () => {
           {activeTabs.map((tab) => (
             <button key={tab} onClick={() => setActiveTab(tab)} className={`fm-tab ${activeTab === tab ? 'active' : ''}`}>
               {tab}
+              {tab === 'Payment History' && isLibrarian && pendingReceiptCount > 0 && (
+                <span className="badge bg-warning text-dark ms-2">{pendingReceiptCount}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -857,6 +1188,147 @@ const FineManagement = () => {
           {activeTab === 'Payment Methods' && renderPaymentMethods()}
         </main>
       </div>
+
+      {/* In-Page Receipt Viewer Modal */}
+      {viewingReceipt && (
+        <div
+          className="modal fade show d-block"
+          tabIndex="-1"
+          role="dialog"
+          aria-modal="true"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)', zIndex: 1060 }}
+          onClick={() => setViewingReceipt(null)}
+        >
+          <div
+            className="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-content">
+              <div className="modal-header">
+                <div>
+                  <h5 className="modal-title mb-0">
+                    Receipt Preview — {viewingReceipt.user_username || 'Member'}
+                  </h5>
+                  <small className="text-muted">
+                    Fine #{viewingReceipt.fine} ({viewingReceipt.fine_reason || '—'}) · Ref:{' '}
+                    <code>{viewingReceipt.tx_ref || '—'}</code>
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="btn-close"
+                  aria-label="Close"
+                  onClick={() => setViewingReceipt(null)}
+                />
+              </div>
+
+              <div className="modal-body">
+                <div className="row g-2 mb-3 small">
+                  <div className="col-sm-4">
+                    <strong>Paid Amount:</strong> {formatMoney(viewingReceipt.amount)}
+                  </div>
+                  <div className="col-sm-4">
+                    <strong>Account / Method:</strong>{' '}
+                    {viewingReceipt.payment_method_name || viewingReceipt.provider || 'Receipt'}
+                  </div>
+                  <div className="col-sm-4">
+                    <strong>Debt Status:</strong>{' '}
+                    {String(viewingReceipt.fine_status || '').toLowerCase() === 'paid' ||
+                    Number(viewingReceipt.fine_outstanding_balance) === 0 ? (
+                      <span className="badge bg-success">Debt Free</span>
+                    ) : (
+                      <span className="text-danger fw-semibold">
+                        Balance: {formatMoney(viewingReceipt.fine_outstanding_balance)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {viewingReceipt.review_note && (
+                  <div
+                    className={`alert ${
+                      String(viewingReceipt.status).toLowerCase() === 'failed'
+                        ? 'alert-danger'
+                        : 'alert-info'
+                    } py-2 mb-3 small`}
+                  >
+                    <strong>
+                      {String(viewingReceipt.status).toLowerCase() === 'failed'
+                        ? 'Rejection Reason:'
+                        : 'Librarian Note:'}
+                    </strong>{' '}
+                    {viewingReceipt.review_note}
+                  </div>
+                )}
+
+                <div className="border rounded bg-light p-2 text-center">
+                  {String(viewingReceipt.receipt || '').toLowerCase().split('?')[0].endsWith('.pdf') ? (
+                    <iframe
+                      src={viewingReceipt.receipt}
+                      title={`Receipt ${viewingReceipt.tx_ref || viewingReceipt.id}`}
+                      style={{ width: '100%', height: '62vh', border: 'none' }}
+                    />
+                  ) : (
+                    <img
+                      src={viewingReceipt.receipt}
+                      alt={`Receipt ${viewingReceipt.tx_ref || viewingReceipt.id}`}
+                      className="img-fluid rounded"
+                      style={{ maxHeight: '62vh', objectFit: 'contain' }}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="modal-footer justify-content-between">
+                <a
+                  href={viewingReceipt.receipt}
+                  download
+                  className="btn btn-sm btn-outline-secondary"
+                >
+                  <i className="bi bi-download me-1" /> Download
+                </a>
+                <div className="d-flex gap-2">
+                  {isLibrarian &&
+                    String(viewingReceipt.status).toLowerCase() === 'pending' &&
+                    String(viewingReceipt.provider).toLowerCase() === 'receipt' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-success"
+                          disabled={submitting}
+                          onClick={async () => {
+                            await reviewUploadedReceipt(viewingReceipt, 'approved');
+                            setViewingReceipt(null);
+                          }}
+                        >
+                          Approve Receipt
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          disabled={submitting}
+                          onClick={async () => {
+                            await reviewUploadedReceipt(viewingReceipt, 'rejected');
+                            setViewingReceipt(null);
+                          }}
+                        >
+                          Reject Receipt
+                        </button>
+                      </>
+                    )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    onClick={() => setViewingReceipt(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
